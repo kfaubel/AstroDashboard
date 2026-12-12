@@ -36,11 +36,14 @@ public class MainViewModel : BaseViewModel
     private ICommand? _browseCommand;
     private ICommand? _calculateSnrCommand;
     private ICommand? _openNightInApexAstroCommand;
+    private ICommand? _openFolderInExplorerCommand;
     private ICommand? _toggleNightReviewCommand;
     private ICommand? _toggleNodeExpansionCommand;
+    private ICommand? _settingsCommand;
     private bool _isDarkModeEnabled;
     private string _selectedPath;
     private List<DirectoryScanner.ProjectData> _allProjects;
+    private ObservableCollection<string> _storageDirectories;
     private readonly DispatcherTimer _autoRefreshTimer;
     private readonly SemaphoreSlim _refreshSemaphore;
     private string _lastScanFingerprint;
@@ -69,6 +72,12 @@ public class MainViewModel : BaseViewModel
         set => SetProperty(ref _selectedPath, value);
     }
 
+    public ObservableCollection<string> StorageDirectories
+    {
+        get => _storageDirectories;
+        set => SetProperty(ref _storageDirectories, value);
+    }
+
     public bool IsDarkModeEnabled
     {
         get => _isDarkModeEnabled;
@@ -84,12 +93,16 @@ public class MainViewModel : BaseViewModel
     }
 
     public ICommand BrowseCommand => _browseCommand ??= new RelayCommand(_ => BrowseForDirectory());
+    public ICommand SettingsCommand => _settingsCommand ??= new RelayCommand(_ => OpenSettings());
     public ICommand CalculateSnrCommand => _calculateSnrCommand ??= new RelayCommand(_ => CalculateSnrForSelectedFolderAsync());
     public ICommand ToggleNodeExpansionCommand => _toggleNodeExpansionCommand ??= new RelayCommand(
         node => ToggleNodeExpansion(node as TreeNodeViewModel),
         node => node is TreeNodeViewModel);
     public ICommand OpenNightInApexAstroCommand => _openNightInApexAstroCommand ??= new RelayCommand(
         path => OpenNightInApexAstro(path as string),
+        path => path is string p && !string.IsNullOrWhiteSpace(p));
+    public ICommand OpenFolderInExplorerCommand => _openFolderInExplorerCommand ??= new RelayCommand(
+        path => OpenFolderInExplorer(path as string),
         path => path is string p && !string.IsNullOrWhiteSpace(p));
     public ICommand ToggleNightReviewCommand => _toggleNightReviewCommand ??= new RelayCommand(
         path => ToggleNightReview(path as string),
@@ -106,6 +119,11 @@ public class MainViewModel : BaseViewModel
         _isDarkModeEnabled = _pathStateService.GetDarkModePreference() ?? IsSystemDarkMode();
         _selectedPath = string.Empty;
         _allProjects = new List<DirectoryScanner.ProjectData>();
+        _storageDirectories = new ObservableCollection<string>(_pathStateService.GetStorageDirectories());
+        if (_storageDirectories.Count > 0)
+        {
+            _selectedPath = _storageDirectories[0];
+        }
         _refreshSemaphore = new SemaphoreSlim(1, 1);
         _lastScanFingerprint = string.Empty;
         RefreshCommand = new RelayCommand(_ => RefreshCurrentPath());
@@ -187,6 +205,7 @@ public class MainViewModel : BaseViewModel
             SetBrush(resources, "NodeTypeProjectBrush", "#6EE7B7");
             SetBrush(resources, "NodeTypeFilterBrush", "#FDBA74");
             SetBrush(resources, "NodeTypeNightBrush", "#F1F5F9");
+            SetBrush(resources, "ProjectMarkerBrush", "#FACC15");
 
             SetBrush(resources, "ComboBoxBackgroundBrush", "#111827");
             SetBrush(resources, "ComboBoxBorderBrush", "#475569");
@@ -222,6 +241,7 @@ public class MainViewModel : BaseViewModel
             SetBrush(resources, "NodeTypeProjectBrush", "#047857");
             SetBrush(resources, "NodeTypeFilterBrush", "#B45309");
             SetBrush(resources, "NodeTypeNightBrush", "#1E293B");
+            SetBrush(resources, "ProjectMarkerBrush", "#EAB308");
 
             SetBrush(resources, "ComboBoxBackgroundBrush", "#FFFFFF");
             SetBrush(resources, "ComboBoxBorderBrush", "#94A3B8");
@@ -234,9 +254,15 @@ public class MainViewModel : BaseViewModel
 
     public void LoadInitialPath(string? path)
     {
-        if (!string.IsNullOrEmpty(path) && Directory.Exists(path))
+        if (_storageDirectories.Count == 0 && !string.IsNullOrEmpty(path) && Directory.Exists(path))
         {
-            SelectedPath = path;
+            _storageDirectories.Add(path);
+            _pathStateService.SaveStorageDirectories(_storageDirectories);
+        }
+
+        if (_storageDirectories.Count > 0)
+        {
+            SelectedPath = _storageDirectories[0];
             RequestRefresh(forceRebuild: true, isAutoRefresh: false);
         }
     }
@@ -256,6 +282,27 @@ public class MainViewModel : BaseViewModel
         RequestRefresh(forceRebuild: true, isAutoRefresh: false);
     }
 
+    private void OpenSettings()
+    {
+        var dialog = new SettingsDialog(new List<string>(_storageDirectories))
+        {
+            Owner = Application.Current.MainWindow
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            _storageDirectories.Clear();
+            foreach (var path in dialog.StorageDirectories)
+            {
+                _storageDirectories.Add(path);
+            }
+
+            _pathStateService.SaveStorageDirectories(_storageDirectories);
+            SelectedPath = _storageDirectories.FirstOrDefault() ?? string.Empty;
+            RequestRefresh(forceRebuild: true, isAutoRefresh: false);
+        }
+    }
+
     private async Task AutoRefreshTickAsync()
     {
         await RefreshCurrentPathAsync(forceRebuild: false, isAutoRefresh: true);
@@ -268,11 +315,16 @@ public class MainViewModel : BaseViewModel
 
     private async Task RefreshCurrentPathAsync(bool forceRebuild, bool isAutoRefresh)
     {
-        if (string.IsNullOrWhiteSpace(SelectedPath) || !Directory.Exists(SelectedPath))
+        var existingDirectories = _storageDirectories
+            .Where(Directory.Exists)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (existingDirectories.Count == 0)
         {
             if (!isAutoRefresh)
             {
-                StatusMessage = "Please enter a valid directory path";
+                StatusMessage = "Please configure at least one storage directory";
             }
 
             return;
@@ -294,8 +346,17 @@ public class MainViewModel : BaseViewModel
                 StatusMessage = "Scanning directory...";
             }
 
-            _pathStateService.SaveLastPath(SelectedPath);
-            var scannedProjects = await Task.Run(() => _scanner.ScanDirectory(SelectedPath));
+            _pathStateService.SaveLastPath(existingDirectories[0]);
+            var scannedProjects = await Task.Run(() =>
+            {
+                var combinedProjects = new List<DirectoryScanner.ProjectData>();
+                foreach (var storageDirectory in existingDirectories)
+                {
+                    combinedProjects.AddRange(_scanner.ScanDirectory(storageDirectory));
+                }
+
+                return combinedProjects;
+            });
             var currentFingerprint = CreateScanFingerprint(scannedProjects);
             var hasChanges = forceRebuild || !string.Equals(_lastScanFingerprint, currentFingerprint, StringComparison.Ordinal);
 
@@ -797,7 +858,11 @@ public class MainViewModel : BaseViewModel
             .OrderBy(p => p.TelescopeName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(p => p.ProjectName, StringComparer.OrdinalIgnoreCase))
         {
-            fingerprintBuilder.Append(project.TelescopeName)
+            fingerprintBuilder.Append(project.StoragePath)
+                .Append('|')
+                .Append(project.StorageName)
+                .Append('|')
+                .Append(project.TelescopeName)
                 .Append('|')
                 .Append(project.ProjectName)
                 .Append('|')
@@ -879,173 +944,190 @@ public class MainViewModel : BaseViewModel
     {
         var previouslyExpandedNodeKeys = CaptureExpandedNodeKeys(TreeNodes);
         TreeNodes.Clear();
-        var telescopeGroups = _allProjects
-            .GroupBy(p => p.TelescopeName)
-            .OrderBy(g => g.Key);
 
-        foreach (var telescopeGroup in telescopeGroups)
+        var storageGroups = _allProjects
+            .GroupBy(p => p.StoragePath, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var storageGroup in storageGroups)
         {
-            var telescopeNode = new TreeNodeViewModel(telescopeGroup.Key, "Telescope");
-            telescopeNode.IsExpanded = true;
+            var storagePath = storageGroup.Key;
+            var storageName = storageGroup
+                .Select(p => p.StorageName)
+                .FirstOrDefault(name => !string.IsNullOrWhiteSpace(name))
+                ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(storagePath));
+            var storageNode = new TreeNodeViewModel(storageName, "Storage", associatedData: storagePath);
+            storageNode.IsExpanded = true;
 
-            var projectGroups = telescopeGroup
-                .GroupBy(p => p.ProjectName)
+            var telescopeGroups = storageGroup
+                .GroupBy(p => p.TelescopeName)
                 .OrderBy(g => g.Key);
 
-            foreach (var projectGroup in projectGroups)
+            foreach (var telescopeGroup in telescopeGroups)
             {
-                var projectFiles = projectGroup.SelectMany(p => p.Files).ToList();
-                var projectFilterSnrSamples = new Dictionary<char, List<SnrSample>>();
-                var projectFilterSubordinateCounts = new Dictionary<char, int>();
-                var nightNodes = new List<TreeNodeViewModel>();
-                var totalNightCount = 0;
-                var reviewedNightCount = 0;
-                var nightsWithSnrDataCount = 0;
-                var projectFolderPath = projectGroup
-                    .Select(p => p.ProjectFolderPath)
-                    .FirstOrDefault(path => !string.IsNullOrWhiteSpace(path))
-                    ?? string.Empty;
-                TreeNodeViewModel projectNode;
+                var telescopeNode = new TreeNodeViewModel(telescopeGroup.Key, "Telescope");
+                telescopeNode.IsExpanded = true;
 
-                var nightFilterSnrByPath = BuildNightFilterSnrMap(projectFiles);
+                var projectGroups = telescopeGroup
+                    .GroupBy(p => p.ProjectName)
+                    .OrderBy(g => g.Key);
 
-                var nightGroups = projectFiles
-                    .Where(f => !string.IsNullOrWhiteSpace(f.NightFolderPath))
-                    .GroupBy(f => f.NightFolderPath)
-                    .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase);
-
-                foreach (var nightGroup in nightGroups)
+                foreach (var projectGroup in projectGroups)
                 {
-                    totalNightCount++;
-                    var nightFolderPath = nightGroup.Key;
-                    var nightFolderName = Path.GetFileName(nightFolderPath);
-                    var isReviewed = IsNightReviewed(nightFolderPath);
-                    if (isReviewed)
-                    {
-                        reviewedNightCount++;
-                    }
-                    if (nightFilterSnrByPath.TryGetValue(nightFolderPath, out var nightSnrData) && nightSnrData.Count > 0)
-                    {
-                        nightsWithSnrDataCount++;
-                    }
+                    var projectFiles = projectGroup.SelectMany(p => p.Files).ToList();
+                    var hasVisibleSiblingFoldersBesidesData = projectGroup.Any(p => p.HasVisibleSiblingFoldersBesidesData);
+                    var projectFilterSnrSamples = new Dictionary<char, List<SnrSample>>();
+                    var projectFilterSubordinateCounts = new Dictionary<char, int>();
+                    var nightNodes = new List<TreeNodeViewModel>();
+                    var totalNightCount = 0;
+                    var reviewedNightCount = 0;
+                    var nightsWithSnrDataCount = 0;
+                    var projectFolderPath = projectGroup
+                        .Select(p => p.ProjectFolderPath)
+                        .FirstOrDefault(path => !string.IsNullOrWhiteSpace(path))
+                        ?? string.Empty;
 
-                    var nightNode = new TreeNodeViewModel(
-                        nightFolderName,
-                        "Night",
-                        associatedData: nightFolderPath,
-                        reviewed: isReviewed,
-                        fileCount: nightGroup.Count(),
-                        totalExposureMinutes: nightGroup.Sum(f => f.ExposureMinutes),
-                        averageRms: nightGroup.Average(f => f.Rms),
-                        averageHfr: nightGroup.Average(f => f.Hfr),
-                        maxRms: nightGroup.Max(f => f.Rms),
-                        maxHfr: nightGroup.Max(f => f.Hfr));
+                    var nightFilterSnrByPath = BuildNightFilterSnrMap(projectFiles);
+                    var nightGroups = projectFiles
+                        .Where(f => !string.IsNullOrWhiteSpace(f.NightFolderPath))
+                        .GroupBy(f => f.NightFolderPath)
+                        .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase);
 
-                    var filterGroups = nightGroup
-                        .GroupBy(f => f.Filter)
-                        .OrderBy(g => GetFilterSortOrder(g.Key));
-
-                    foreach (var filterGroup in filterGroups)
+                    foreach (var nightGroup in nightGroups)
                     {
-                        var filterKey = filterGroup.Key;
-                        if (!projectFilterSubordinateCounts.TryGetValue(filterKey, out var subordinateCount))
+                        totalNightCount++;
+                        var nightFolderPath = nightGroup.Key;
+                        var nightFolderName = Path.GetFileName(nightFolderPath);
+                        var isReviewed = IsNightReviewed(nightFolderPath);
+                        if (isReviewed)
                         {
-                            subordinateCount = 0;
+                            reviewedNightCount++;
                         }
-                        projectFilterSubordinateCounts[filterKey] = subordinateCount + 1;
-
-                        double? nightSnr = null;
-                        SnrSample? snrSample = null;
-                        if (TryGetNightFilterSnr(nightFilterSnrByPath, nightFolderPath, filterKey, out var foundSample))
+                        if (nightFilterSnrByPath.TryGetValue(nightFolderPath, out var nightSnrData) && nightSnrData.Count > 0)
                         {
-                            snrSample = foundSample;
-                            nightSnr = foundSample.MeanTemporalSnr;
+                            nightsWithSnrDataCount++;
                         }
 
-                        var filterNode = new TreeNodeViewModel(
-                            filterKey.ToString(),
-                            "Filter",
-                            fileCount: filterGroup.Count(),
-                            totalExposureMinutes: filterGroup.Sum(f => f.ExposureMinutes),
-                            averageRms: filterGroup.Average(f => f.Rms),
-                            averageHfr: filterGroup.Average(f => f.Hfr),
-                            snr: nightSnr,
-                            maxRms: filterGroup.Max(f => f.Rms),
-                            maxHfr: filterGroup.Max(f => f.Hfr));
+                        var nightNode = new TreeNodeViewModel(
+                            nightFolderName,
+                            "Night",
+                            associatedData: nightFolderPath,
+                            reviewed: isReviewed,
+                            fileCount: nightGroup.Count(),
+                            totalExposureMinutes: nightGroup.Sum(f => f.ExposureMinutes),
+                            averageRms: nightGroup.Average(f => f.Rms),
+                            averageHfr: nightGroup.Average(f => f.Hfr),
+                            maxRms: nightGroup.Max(f => f.Rms),
+                            maxHfr: nightGroup.Max(f => f.Hfr));
 
-                        if (snrSample != null)
+                        var filterGroups = nightGroup
+                            .GroupBy(f => f.Filter)
+                            .OrderBy(g => GetFilterSortOrder(g.Key));
+
+                        foreach (var filterGroup in filterGroups)
                         {
-                            if (!projectFilterSnrSamples.TryGetValue(filterKey, out var samples))
+                            var filterKey = filterGroup.Key;
+                            if (!projectFilterSubordinateCounts.TryGetValue(filterKey, out var subordinateCount))
                             {
-                                samples = new List<SnrSample>();
-                                projectFilterSnrSamples[filterKey] = samples;
+                                subordinateCount = 0;
+                            }
+                            projectFilterSubordinateCounts[filterKey] = subordinateCount + 1;
+
+                            double? nightSnr = null;
+                            SnrSample? snrSample = null;
+                            if (TryGetNightFilterSnr(nightFilterSnrByPath, nightFolderPath, filterKey, out var foundSample))
+                            {
+                                snrSample = foundSample;
+                                nightSnr = foundSample.MeanTemporalSnr;
                             }
 
-                            samples.Add(snrSample);
+                            var filterNode = new TreeNodeViewModel(
+                                filterKey.ToString(),
+                                "Filter",
+                                fileCount: filterGroup.Count(),
+                                totalExposureMinutes: filterGroup.Sum(f => f.ExposureMinutes),
+                                averageRms: filterGroup.Average(f => f.Rms),
+                                averageHfr: filterGroup.Average(f => f.Hfr),
+                                snr: nightSnr,
+                                maxRms: filterGroup.Max(f => f.Rms),
+                                maxHfr: filterGroup.Max(f => f.Hfr));
+
+                            if (snrSample != null)
+                            {
+                                if (!projectFilterSnrSamples.TryGetValue(filterKey, out var samples))
+                                {
+                                    samples = new List<SnrSample>();
+                                    projectFilterSnrSamples[filterKey] = samples;
+                                }
+
+                                samples.Add(snrSample);
+                            }
+
+                            nightNode.AddChild(filterNode);
                         }
 
-                        nightNode.AddChild(filterNode);
+                        nightNodes.Add(nightNode);
                     }
 
-                    nightNodes.Add(nightNode);
-                }
+                    var projectNode = new TreeNodeViewModel(
+                        projectGroup.Key,
+                        "Project",
+                        associatedData: projectFolderPath,
+                        fileCount: projectFiles.Count,
+                        totalExposureMinutes: projectFiles.Sum(f => f.ExposureMinutes),
+                        averageRms: projectFiles.Any() ? projectFiles.Average(f => f.Rms) : null,
+                        averageHfr: projectFiles.Any() ? projectFiles.Average(f => f.Hfr) : null,
+                        maxRms: projectFiles.Any() ? projectFiles.Max(f => f.Rms) : null,
+                        maxHfr: projectFiles.Any() ? projectFiles.Max(f => f.Hfr) : null,
+                        reviewedNightCount: reviewedNightCount,
+                        totalNightCount: totalNightCount,
+                        markerText: hasVisibleSiblingFoldersBesidesData ? "★" : string.Empty);
+                    projectNode.IsExpanded = false;
 
-                projectNode = new TreeNodeViewModel(
-                    projectGroup.Key,
-                    "Project",
-                    associatedData: projectFolderPath,
-                    fileCount: projectFiles.Count,
-                    totalExposureMinutes: projectFiles.Sum(f => f.ExposureMinutes),
-                    averageRms: projectFiles.Any() ? projectFiles.Average(f => f.Rms) : null,
-                    averageHfr: projectFiles.Any() ? projectFiles.Average(f => f.Hfr) : null,
-                    maxRms: projectFiles.Any() ? projectFiles.Max(f => f.Rms) : null,
-                    maxHfr: projectFiles.Any() ? projectFiles.Max(f => f.Hfr) : null,
-                    reviewedNightCount: reviewedNightCount,
-                    totalNightCount: totalNightCount);
-                projectNode.IsExpanded = false;
-
-                // Re-add project-level filter summary rows first.
-                foreach (var filter in FilterDisplayOrder)
-                {
-                    var filterFiles = projectFiles.Where(f => f.Filter == filter).ToList();
-                    if (filterFiles.Count == 0)
+                    foreach (var filter in FilterDisplayOrder)
                     {
-                        continue;
+                        var filterFiles = projectFiles.Where(f => f.Filter == filter).ToList();
+                        if (filterFiles.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        double? aggregateSnr = null;
+                        var requiredSubordinateCount = projectFilterSubordinateCounts.TryGetValue(filter, out var count)
+                            ? count
+                            : 0;
+
+                        var allNightsHaveSnr = totalNightCount > 0 && nightsWithSnrDataCount == totalNightCount;
+                        if (allNightsHaveSnr &&
+                            TryGetAggregateSnr(projectFilterSnrSamples, filter, requiredSubordinateCount, out var snr))
+                        {
+                            aggregateSnr = snr;
+                        }
+
+                        projectNode.AddChild(new TreeNodeViewModel(
+                            filter.ToString(),
+                            "Filter",
+                            fileCount: filterFiles.Count,
+                            totalExposureMinutes: filterFiles.Sum(f => f.ExposureMinutes),
+                            averageRms: filterFiles.Any() ? filterFiles.Average(f => f.Rms) : null,
+                            averageHfr: filterFiles.Any() ? filterFiles.Average(f => f.Hfr) : null,
+                            snr: aggregateSnr,
+                            maxRms: filterFiles.Any() ? filterFiles.Max(f => f.Rms) : null,
+                            maxHfr: filterFiles.Any() ? filterFiles.Max(f => f.Hfr) : null));
                     }
 
-                    double? aggregateSnr = null;
-                    var requiredSubordinateCount = projectFilterSubordinateCounts.TryGetValue(filter, out var count)
-                        ? count
-                        : 0;
-
-                    var allNightsHaveSnr = totalNightCount > 0 && nightsWithSnrDataCount == totalNightCount;
-                    if (allNightsHaveSnr &&
-                        TryGetAggregateSnr(projectFilterSnrSamples, filter, requiredSubordinateCount, out var snr))
+                    foreach (var nightNode in nightNodes)
                     {
-                        aggregateSnr = snr;
+                        projectNode.AddChild(nightNode);
                     }
-                    var filterSummaryNode = new TreeNodeViewModel(
-                        filter.ToString(),
-                        "Filter",
-                        fileCount: filterFiles.Count,
-                        totalExposureMinutes: filterFiles.Sum(f => f.ExposureMinutes),
-                        averageRms: filterFiles.Any() ? filterFiles.Average(f => f.Rms) : null,
-                        averageHfr: filterFiles.Any() ? filterFiles.Average(f => f.Hfr) : null,
-                        snr: aggregateSnr,
-                        maxRms: filterFiles.Any() ? filterFiles.Max(f => f.Rms) : null,
-                        maxHfr: filterFiles.Any() ? filterFiles.Max(f => f.Hfr) : null);
-                    projectNode.AddChild(filterSummaryNode);
+
+                    telescopeNode.AddChild(projectNode);
                 }
 
-                foreach (var nightNode in nightNodes)
-                {
-                    projectNode.AddChild(nightNode);
-                }
-
-                telescopeNode.AddChild(projectNode);
+                storageNode.AddChild(telescopeNode);
             }
 
-            TreeNodes.Add(telescopeNode);
+            TreeNodes.Add(storageNode);
         }
 
         RestoreExpandedNodeState(TreeNodes, previouslyExpandedNodeKeys);
@@ -1754,6 +1836,37 @@ public class MainViewModel : BaseViewModel
         catch (Exception ex)
         {
             StatusMessage = $"Could not open ApexAstro: {ex.Message}";
+        }
+    }
+
+    private void OpenFolderInExplorer(string? targetPath)
+    {
+        if (string.IsNullOrWhiteSpace(targetPath))
+        {
+            StatusMessage = "Path is missing.";
+            return;
+        }
+
+        var normalizedPath = Path.GetFullPath(targetPath);
+        if (!Directory.Exists(normalizedPath))
+        {
+            StatusMessage = $"Folder not found: {normalizedPath}";
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = normalizedPath,
+                UseShellExecute = true
+            });
+            StatusMessage = $"Opened in Explorer: {normalizedPath}";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not open Explorer: {ex.Message}";
         }
     }
 }

@@ -12,6 +12,17 @@ A C# WPF application for scanning and analyzing astrophotography data from FITS 
 - **RMS/HFR Metrics**: Parses RMS and HFR values from FITS filenames and shows averages
 - **Subtotals & Grand Totals**: Per-filter totals and complete session totals
 
+## Project Architecture
+
+AstroDashboard is a .NET 8 WPF application using the MVVM pattern:
+
+- `MainViewModel` owns the multi-root scan state and tree hierarchy.
+- `DirectoryScanner` parses the storage/telescope/project/Data/NIGHT/FITS structure.
+- `PathStateService` persists local preferences and configured storage-directory paths.
+- The settings dialog maintains an ordered list of storage roots.
+- The display hierarchy is **Storage -> Telescope -> Project -> Filter/Night**.
+- The application refreshes all configured roots every 15 seconds and rebuilds the UI only when the scan data changes.
+
 ## Building the Application
 
 ### Prerequisites
@@ -180,6 +191,7 @@ Example:
 - Added metrics column: **Avg RMS / HFR** (shown for project/target, filter, and night rows)
 - Files and minutes are right-aligned for easy comparison
 - Project rows are bold
+- Project names show a trailing `★` when the project folder contains visible subfolders besides `Data`
 
 ### Toolbar
 - **Browse Button**: Pick a top-level directory

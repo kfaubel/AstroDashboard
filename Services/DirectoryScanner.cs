@@ -15,9 +15,12 @@ public class DirectoryScanner
     
     public class ProjectData
     {
+        public string StorageName { get; set; } = string.Empty;
+        public string StoragePath { get; set; } = string.Empty;
         public string TelescopeName { get; set; } = string.Empty;
         public string ProjectName { get; set; } = string.Empty;
         public string ProjectFolderPath { get; set; } = string.Empty;
+        public bool HasVisibleSiblingFoldersBesidesData { get; set; }
         public List<AstronomyData> Files { get; set; } = new();
     }
 
@@ -52,9 +55,12 @@ public class DirectoryScanner
                     
                     var projectData = new ProjectData
                     {
+                        StorageName = Path.GetFileName(Path.TrimEndingDirectorySeparator(rootPath)),
+                        StoragePath = rootPath,
                         TelescopeName = pathParts.Item1,
                         ProjectName = pathParts.Item2,
                         ProjectFolderPath = projectPath,
+                        HasVisibleSiblingFoldersBesidesData = HasVisibleSiblingFoldersBesidesData(projectPath),
                         Files = ScanDataFolder(dir)
                     };
 
@@ -255,5 +261,52 @@ public class DirectoryScanner
             default:
                 return false;
         }
+    }
+
+    private static bool HasVisibleSiblingFoldersBesidesData(string projectPath)
+    {
+        try
+        {
+            var childDirectories = Directory.GetDirectories(projectPath);
+
+            foreach (var childDirectory in childDirectories)
+            {
+                var name = Path.GetFileName(childDirectory);
+                if (string.Equals(name, DataFolderName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var attributes = File.GetAttributes(childDirectory);
+                    var isHiddenOrSystem = attributes.HasFlag(FileAttributes.Hidden) || attributes.HasFlag(FileAttributes.System);
+                    if (isHiddenOrSystem)
+                    {
+                        continue;
+                    }
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    continue;
+                }
+                catch (IOException)
+                {
+                    continue;
+                }
+
+                return true;
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+
+        return false;
     }
 }

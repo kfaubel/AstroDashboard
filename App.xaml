@@ -28,6 +28,7 @@
     <SolidColorBrush x:Key="NodeTypeProjectBrush" Color="#047857"/>
     <SolidColorBrush x:Key="NodeTypeFilterBrush" Color="#B45309"/>
     <SolidColorBrush x:Key="NodeTypeNightBrush" Color="#1E293B"/>
+    <SolidColorBrush x:Key="ProjectMarkerBrush" Color="#EAB308"/>
 
     <SolidColorBrush x:Key="ComboBoxBackgroundBrush" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#94A3B8"/>

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 
 namespace AstroDashboard.Services;
 
@@ -6,6 +7,7 @@ public class PathStateService
 {
     private readonly string _stateFilePath;
     private readonly string _darkModeStateFilePath;
+    private readonly string _storageDirectoriesStateFilePath;
 
     public PathStateService()
     {
@@ -14,6 +16,7 @@ public class PathStateService
         Directory.CreateDirectory(appFolder);
         _stateFilePath = Path.Combine(appFolder, "last-path.txt");
         _darkModeStateFilePath = Path.Combine(appFolder, "dark-mode.txt");
+        _storageDirectoriesStateFilePath = Path.Combine(appFolder, "storage-directories.json");
     }
 
     public string? GetLastPath()
@@ -77,6 +80,55 @@ public class PathStateService
         try
         {
             File.WriteAllText(_darkModeStateFilePath, isDarkMode.ToString());
+        }
+        catch
+        {
+            // Ignore state persistence errors.
+        }
+    }
+
+    public IReadOnlyList<string> GetStorageDirectories()
+    {
+        try
+        {
+            if (!File.Exists(_storageDirectoriesStateFilePath))
+            {
+                var lastPath = GetLastPath();
+                return string.IsNullOrWhiteSpace(lastPath)
+                    ? Array.Empty<string>()
+                    : new[] { lastPath };
+            }
+
+            var json = File.ReadAllText(_storageDirectoriesStateFilePath);
+            var paths = JsonSerializer.Deserialize<string[]>(json);
+            return paths?
+                .Where(Directory.Exists)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray() ?? Array.Empty<string>();
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    public void SaveStorageDirectories(IEnumerable<string> paths)
+    {
+        try
+        {
+            var existingPaths = paths
+                .Where(path => !string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            File.WriteAllText(
+                _storageDirectoriesStateFilePath,
+                JsonSerializer.Serialize(existingPaths));
+
+            if (existingPaths.Length > 0)
+            {
+                SaveLastPath(existingPaths[0]);
+            }
         }
         catch
         {

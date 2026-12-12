@@ -11,6 +11,7 @@ public class TreeNodeViewModel : BaseViewModel
     private ObservableCollection<TreeNodeViewModel> _children;
 
     public string Name { get; }
+    public string MarkerText { get; }
     public string NodeType { get; } // "Telescope", "Project", "Night"
     public string? AssociatedData { get; }
     public bool? Reviewed { get; }
@@ -116,9 +117,11 @@ public class TreeNodeViewModel : BaseViewModel
         double? maxRms = null,
         double? maxHfr = null,
         int reviewedNightCount = 0,
-        int totalNightCount = 0)
+        int totalNightCount = 0,
+        string markerText = "")
     {
         Name = name;
+        MarkerText = markerText;
         NodeType = nodeType;
         AssociatedData = associatedData;
         Reviewed = reviewed;

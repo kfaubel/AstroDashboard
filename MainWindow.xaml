@@ -48,20 +48,21 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0" Orientation="Horizontal">
-                <Button Command="{Binding BrowseCommand}" Padding="10,5" Margin="0,0,5,0" Background="{DynamicResource PrimaryButtonBackgroundBrush}" Foreground="{DynamicResource PrimaryButtonForegroundBrush}" FontWeight="Bold">
-                    Browse...
-                </Button>
-                <TextBox Text="{Binding SelectedPath, Mode=TwoWay}"
-                         Padding="5"
-                         Width="300"
-                         VerticalAlignment="Center"
-                         Margin="0,0,10,0"
-                         Background="{DynamicResource ComboBoxBackgroundBrush}"
-                         BorderBrush="{DynamicResource ComboBoxBorderBrush}"
-                         Foreground="{DynamicResource ComboBoxForegroundBrush}"/>
                 <Button Command="{Binding RefreshCommand}" Padding="10,5" Margin="0,0,10,0" Background="{DynamicResource PrimaryButtonBackgroundBrush}" Foreground="{DynamicResource PrimaryButtonForegroundBrush}" FontWeight="Bold">
                     Refresh
                 </Button>
+                <Button Command="{Binding SettingsCommand}"
+                        Width="34"
+                        Height="32"
+                        Padding="0"
+                        Margin="0,0,10,0"
+                        FontFamily="Segoe MDL2 Assets"
+                        FontSize="16"
+                        Content="&#xE713;"
+                        ToolTip="Settings"
+                        Background="{DynamicResource ReviewActionBackgroundBrush}"
+                        BorderBrush="{DynamicResource ReviewActionBorderBrush}"
+                        Foreground="{DynamicResource PrimaryTextBrush}"/>
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -99,6 +100,8 @@
                         <ColumnDefinition Width="106" MinWidth="16" SharedSizeGroup="HfrCol"/>
                         <ColumnDefinition Width="6"/>
                         <ColumnDefinition Width="210" MinWidth="24" SharedSizeGroup="StatusCol"/>
+                        <ColumnDefinition Width="6"/>
+                        <ColumnDefinition Width="140" MinWidth="24" SharedSizeGroup="ActionCol"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="Name" FontWeight="SemiBold" Margin="0,6,8,6" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Telescope, project, filter, or night name."/>
@@ -106,18 +109,21 @@
                     <TextBlock Grid.Column="4" Text="Time" FontWeight="SemiBold" Margin="8,6,8,6" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Total exposure time in hours and minutes (HH:MM)."/>
                     <TextBlock Grid.Column="6" Text="Avg/Max RMS" FontWeight="SemiBold" Margin="8,6,8,6" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Average RMS and maximum RMS for the files in this row."/>
                     <TextBlock Grid.Column="8" Text="Avg/Max HFR" FontWeight="SemiBold" Margin="8,6,8,6" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Average HFR and maximum HFR for the files in this row."/>
-                    <TextBlock Grid.Column="10" Text="Status" FontWeight="SemiBold" Margin="8,6,4,6" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Night review status and action to open the folder in ApexAstro."/>
+                    <TextBlock Grid.Column="10" Text="Status" FontWeight="SemiBold" Margin="8,6,4,6" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Night review status."/>
+                    <TextBlock Grid.Column="12" Text="Actions" FontWeight="SemiBold" Margin="8,6,4,6" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Actions to open the folder."/>
                     <Border Grid.Column="0" BorderBrush="{DynamicResource ColumnDividerBrush}" BorderThickness="0,0,1,0"/>
                     <Border Grid.Column="2" BorderBrush="{DynamicResource ColumnDividerBrush}" BorderThickness="0,0,1,0"/>
                     <Border Grid.Column="4" BorderBrush="{DynamicResource ColumnDividerBrush}" BorderThickness="0,0,1,0"/>
                     <Border Grid.Column="6" BorderBrush="{DynamicResource ColumnDividerBrush}" BorderThickness="0,0,1,0"/>
                     <Border Grid.Column="8" BorderBrush="{DynamicResource ColumnDividerBrush}" BorderThickness="0,0,1,0"/>
                     <Border Grid.Column="10" BorderBrush="{DynamicResource ColumnDividerBrush}" BorderThickness="0,0,1,0"/>
+                    <Border Grid.Column="12" BorderBrush="{DynamicResource ColumnDividerBrush}" BorderThickness="0,0,1,0"/>
                     <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" ShowsPreview="True"/>
                     <GridSplitter Grid.Column="3" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" ShowsPreview="True"/>
                     <GridSplitter Grid.Column="5" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" ShowsPreview="True"/>
                     <GridSplitter Grid.Column="7" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" ShowsPreview="True"/>
                     <GridSplitter Grid.Column="9" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" ShowsPreview="True"/>
+                    <GridSplitter Grid.Column="11" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" ShowsPreview="True"/>
                 </Grid>
 
                 <ListBox Grid.Row="2"
@@ -151,6 +157,8 @@
                                     <ColumnDefinition Width="Auto" MinWidth="16" SharedSizeGroup="HfrCol"/>
                                     <ColumnDefinition Width="6"/>
                                     <ColumnDefinition Width="Auto" MinWidth="24" SharedSizeGroup="StatusCol"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="24" SharedSizeGroup="ActionCol"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
 
@@ -194,6 +202,11 @@
                                     <TextBlock Text="{Binding Name}"
                                                Style="{StaticResource NodeNameTextStyle}"
                                                VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding MarkerText}"
+                                               Margin="4,0,0,0"
+                                               Foreground="{DynamicResource ProjectMarkerBrush}"
+                                               FontWeight="Bold"
+                                               VerticalAlignment="Center"/>
                                 </StackPanel>
 
                                 <TextBlock Grid.Column="2" Text="{Binding FileCountText}" Margin="8,2,8,2" TextAlignment="Right" FontWeight="{Binding NodeType, Converter={StaticResource NodeTypeToFontWeightConverter}}" Foreground="{DynamicResource PrimaryTextBrush}"/>
@@ -234,8 +247,14 @@
                                             </Style>
                                         </TextBlock.Style>
                                     </TextBlock>
-                                    <Button Margin="8,0,0,0"
-                                            Padding="8,1"
+                                </StackPanel>
+                                <StackPanel Grid.Column="12"
+                                            Orientation="Horizontal"
+                                            Margin="8,2,4,2"
+                                            VerticalAlignment="Center"
+                                            Visibility="{Binding NodeType, Converter={StaticResource NodeTypeToVisibilityConverter}, ConverterParameter=Project|Night}">
+                                    <Button Padding="8,1"
+                                            Margin="0,0,4,0"
                                             HorizontalAlignment="Left"
                                             VerticalAlignment="Center"
                                             Background="{DynamicResource ReviewActionBackgroundBrush}"
@@ -243,6 +262,17 @@
                                             Foreground="{DynamicResource ReviewActionForegroundBrush}"
                                             FontWeight="SemiBold"
                                             Content="Open"
+                                            ToolTip="Open folder in Windows Explorer"
+                                            Command="{Binding DataContext.OpenFolderInExplorerCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                            CommandParameter="{Binding AssociatedData}"/>
+                                    <Button Padding="8,1"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Center"
+                                            Background="{DynamicResource ReviewActionBackgroundBrush}"
+                                            BorderBrush="{DynamicResource ReviewActionBorderBrush}"
+                                            Foreground="{DynamicResource ReviewActionForegroundBrush}"
+                                            FontWeight="SemiBold"
+                                            Content="Review"
                                             ToolTip="Open folder in ApexAstro"
                                             Command="{Binding DataContext.OpenNightInApexAstroCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                             CommandParameter="{Binding AssociatedData}"/>
