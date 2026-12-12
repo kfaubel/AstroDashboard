@@ -51,11 +51,20 @@
                 <Button Command="{Binding RefreshCommand}" Padding="10,5" Margin="0,0,10,0" Background="{DynamicResource PrimaryButtonBackgroundBrush}" Foreground="{DynamicResource PrimaryButtonForegroundBrush}" FontWeight="Bold">
                     Refresh
                 </Button>
+                <Button Command="{Binding UpdateCommand}" Padding="10,5" Margin="0,0,10,0" Background="{DynamicResource PrimaryButtonBackgroundBrush}" Foreground="{DynamicResource PrimaryButtonForegroundBrush}" FontWeight="Bold">
+                    Sync
+                </Button>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button Command="{Binding CalculateSnrCommand}" Padding="10,5" Margin="0,0,10,0" Background="{DynamicResource PrimaryButtonBackgroundBrush}" Foreground="{DynamicResource PrimaryButtonForegroundBrush}" FontWeight="Bold" HorizontalAlignment="Right" Visibility="Collapsed">
+                    Calculate SNR
+                </Button>
                 <Button Command="{Binding SettingsCommand}"
                         Width="34"
                         Height="32"
                         Padding="0"
-                        Margin="0,0,10,0"
+                        Margin="0,0,8,0"
                         FontFamily="Segoe MDL2 Assets"
                         FontSize="16"
                         Content="&#xE713;"
@@ -63,16 +72,17 @@
                         Background="{DynamicResource ReviewActionBackgroundBrush}"
                         BorderBrush="{DynamicResource ReviewActionBorderBrush}"
                         Foreground="{DynamicResource PrimaryTextBrush}"/>
-            </StackPanel>
-
-            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Button Command="{Binding CalculateSnrCommand}" Padding="10,5" Margin="0,0,10,0" Background="{DynamicResource PrimaryButtonBackgroundBrush}" Foreground="{DynamicResource PrimaryButtonForegroundBrush}" FontWeight="Bold" HorizontalAlignment="Right" Visibility="Collapsed">
-                    Calculate SNR
-                </Button>
-                <CheckBox Content="Dark mode"
-                          IsChecked="{Binding IsDarkModeEnabled, Mode=TwoWay}"
-                          VerticalAlignment="Center"
-                          Foreground="{DynamicResource PrimaryTextBrush}"/>
+                <Button Command="{Binding AboutCommand}"
+                        Width="34"
+                        Height="32"
+                        Padding="0"
+                        FontFamily="Segoe MDL2 Assets"
+                        FontSize="16"
+                        Content="&#xE946;"
+                        ToolTip="About"
+                        Background="{DynamicResource ReviewActionBackgroundBrush}"
+                        BorderBrush="{DynamicResource ReviewActionBorderBrush}"
+                        Foreground="{DynamicResource PrimaryTextBrush}"/>
             </StackPanel>
         </Grid>
 
@@ -91,15 +101,17 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="324" MinWidth="20" SharedSizeGroup="NameCol"/>
                         <ColumnDefinition Width="6"/>
-                        <ColumnDefinition Width="78" MinWidth="16" SharedSizeGroup="FilesCol"/>
+                        <ColumnDefinition Width="52" MinWidth="16" SharedSizeGroup="FilesCol"/>
                         <ColumnDefinition Width="6"/>
-                        <ColumnDefinition Width="82" MinWidth="16" SharedSizeGroup="TimeCol"/>
+                        <ColumnDefinition Width="58" MinWidth="16" SharedSizeGroup="TimeCol"/>
+                        <ColumnDefinition Width="6"/>
+                        <ColumnDefinition Width="64" MinWidth="16" SharedSizeGroup="SizeCol"/>
                         <ColumnDefinition Width="6"/>
                         <ColumnDefinition Width="106" MinWidth="16" SharedSizeGroup="RmsCol"/>
                         <ColumnDefinition Width="6"/>
                         <ColumnDefinition Width="106" MinWidth="16" SharedSizeGroup="HfrCol"/>
                         <ColumnDefinition Width="6"/>
-                        <ColumnDefinition Width="210" MinWidth="24" SharedSizeGroup="StatusCol"/>
+                        <ColumnDefinition Width="130" MinWidth="24" SharedSizeGroup="StatusCol"/>
                         <ColumnDefinition Width="6"/>
                         <ColumnDefinition Width="140" MinWidth="24" SharedSizeGroup="ActionCol"/>
                         <ColumnDefinition Width="*"/>
@@ -107,10 +119,11 @@
                     <TextBlock Grid.Column="0" Text="Name" FontWeight="SemiBold" Margin="0,6,8,6" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Telescope, project, filter, or night name."/>
                     <TextBlock Grid.Column="2" Text="Files" FontWeight="SemiBold" Margin="8,6,8,6" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Number of FITS files included in this row."/>
                     <TextBlock Grid.Column="4" Text="Time" FontWeight="SemiBold" Margin="8,6,8,6" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Total exposure time in hours and minutes (HH:MM)."/>
-                    <TextBlock Grid.Column="6" Text="Avg/Max RMS" FontWeight="SemiBold" Margin="8,6,8,6" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Average RMS and maximum RMS for the files in this row."/>
-                    <TextBlock Grid.Column="8" Text="Avg/Max HFR" FontWeight="SemiBold" Margin="8,6,8,6" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Average HFR and maximum HFR for the files in this row."/>
-                    <TextBlock Grid.Column="10" Text="Status" FontWeight="SemiBold" Margin="8,6,4,6" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Night review status."/>
-                    <TextBlock Grid.Column="12" Text="Actions" FontWeight="SemiBold" Margin="8,6,4,6" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Actions to open the folder."/>
+                    <TextBlock Grid.Column="6" Text="Size (GB)" FontWeight="SemiBold" Margin="8,6,8,6" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Project or night folder size in GB."/>
+                    <TextBlock Grid.Column="8" Text="Avg/Max RMS" FontWeight="SemiBold" Margin="8,6,8,6" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Average RMS and maximum RMS for the files in this row."/>
+                    <TextBlock Grid.Column="10" Text="Avg/Max HFR" FontWeight="SemiBold" Margin="8,6,8,6" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Average HFR and maximum HFR for the files in this row."/>
+                    <TextBlock Grid.Column="12" Text="Status" FontWeight="SemiBold" Margin="8,6,4,6" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Night review status."/>
+                    <TextBlock Grid.Column="14" Text="Actions" FontWeight="SemiBold" Margin="8,6,4,6" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}" ToolTip="Actions to open the folder."/>
                     <Border Grid.Column="0" BorderBrush="{DynamicResource ColumnDividerBrush}" BorderThickness="0,0,1,0"/>
                     <Border Grid.Column="2" BorderBrush="{DynamicResource ColumnDividerBrush}" BorderThickness="0,0,1,0"/>
                     <Border Grid.Column="4" BorderBrush="{DynamicResource ColumnDividerBrush}" BorderThickness="0,0,1,0"/>
@@ -118,12 +131,14 @@
                     <Border Grid.Column="8" BorderBrush="{DynamicResource ColumnDividerBrush}" BorderThickness="0,0,1,0"/>
                     <Border Grid.Column="10" BorderBrush="{DynamicResource ColumnDividerBrush}" BorderThickness="0,0,1,0"/>
                     <Border Grid.Column="12" BorderBrush="{DynamicResource ColumnDividerBrush}" BorderThickness="0,0,1,0"/>
+                    <Border Grid.Column="14" BorderBrush="{DynamicResource ColumnDividerBrush}" BorderThickness="0,0,1,0"/>
                     <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" ShowsPreview="True"/>
                     <GridSplitter Grid.Column="3" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" ShowsPreview="True"/>
                     <GridSplitter Grid.Column="5" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" ShowsPreview="True"/>
                     <GridSplitter Grid.Column="7" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" ShowsPreview="True"/>
                     <GridSplitter Grid.Column="9" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" ShowsPreview="True"/>
                     <GridSplitter Grid.Column="11" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" ShowsPreview="True"/>
+                    <GridSplitter Grid.Column="13" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" ShowsPreview="True"/>
                 </Grid>
 
                 <ListBox Grid.Row="2"
@@ -151,6 +166,8 @@
                                     <ColumnDefinition Width="Auto" MinWidth="16" SharedSizeGroup="FilesCol"/>
                                     <ColumnDefinition Width="6"/>
                                     <ColumnDefinition Width="Auto" MinWidth="16" SharedSizeGroup="TimeCol"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="16" SharedSizeGroup="SizeCol"/>
                                     <ColumnDefinition Width="6"/>
                                     <ColumnDefinition Width="Auto" MinWidth="16" SharedSizeGroup="RmsCol"/>
                                     <ColumnDefinition Width="6"/>
@@ -211,9 +228,10 @@
 
                                 <TextBlock Grid.Column="2" Text="{Binding FileCountText}" Margin="8,2,8,2" TextAlignment="Right" FontWeight="{Binding NodeType, Converter={StaticResource NodeTypeToFontWeightConverter}}" Foreground="{DynamicResource PrimaryTextBrush}"/>
                                 <TextBlock Grid.Column="4" Text="{Binding MinutesText}" Margin="8,2,8,2" TextAlignment="Right" FontWeight="{Binding NodeType, Converter={StaticResource NodeTypeToFontWeightConverter}}" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                                <TextBlock Grid.Column="6" Text="{Binding AverageRmsText}" Margin="8,2,8,2" TextAlignment="Right" FontWeight="{Binding NodeType, Converter={StaticResource NodeTypeToFontWeightConverter}}" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                                <TextBlock Grid.Column="8" Text="{Binding AverageHfrText}" Margin="8,2,8,2" TextAlignment="Right" FontWeight="{Binding NodeType, Converter={StaticResource NodeTypeToFontWeightConverter}}" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                                <StackPanel Grid.Column="10"
+                                <TextBlock Grid.Column="6" Text="{Binding ProjectSizeText}" Margin="8,2,8,2" TextAlignment="Right" FontWeight="{Binding NodeType, Converter={StaticResource NodeTypeToFontWeightConverter}}" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                <TextBlock Grid.Column="8" Text="{Binding AverageRmsText}" Margin="8,2,8,2" TextAlignment="Right" FontWeight="{Binding NodeType, Converter={StaticResource NodeTypeToFontWeightConverter}}" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                <TextBlock Grid.Column="10" Text="{Binding AverageHfrText}" Margin="8,2,8,2" TextAlignment="Right" FontWeight="{Binding NodeType, Converter={StaticResource NodeTypeToFontWeightConverter}}" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                <StackPanel Grid.Column="12"
                                             Orientation="Horizontal"
                                             Margin="8,2,4,2"
                                             VerticalAlignment="Center"
@@ -248,7 +266,7 @@
                                         </TextBlock.Style>
                                     </TextBlock>
                                 </StackPanel>
-                                <StackPanel Grid.Column="12"
+                                <StackPanel Grid.Column="14"
                                             Orientation="Horizontal"
                                             Margin="8,2,4,2"
                                             VerticalAlignment="Center"
@@ -283,6 +301,8 @@
                                 <Border Grid.Column="6" BorderBrush="{DynamicResource RowDividerBrush}" BorderThickness="0,0,1,0"/>
                                 <Border Grid.Column="8" BorderBrush="{DynamicResource RowDividerBrush}" BorderThickness="0,0,1,0"/>
                                 <Border Grid.Column="10" BorderBrush="{DynamicResource RowDividerBrush}" BorderThickness="0,0,1,0"/>
+                                <Border Grid.Column="12" BorderBrush="{DynamicResource RowDividerBrush}" BorderThickness="0,0,1,0"/>
+                                <Border Grid.Column="14" BorderBrush="{DynamicResource RowDividerBrush}" BorderThickness="0,0,1,0"/>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>

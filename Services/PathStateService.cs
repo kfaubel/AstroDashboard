@@ -8,6 +8,8 @@ public class PathStateService
     private readonly string _stateFilePath;
     private readonly string _darkModeStateFilePath;
     private readonly string _storageDirectoriesStateFilePath;
+    private readonly string _directoryMappingsStateFilePath;
+    private readonly string _checkForUpdatesAtStartupStateFilePath;
 
     public PathStateService()
     {
@@ -17,6 +19,8 @@ public class PathStateService
         _stateFilePath = Path.Combine(appFolder, "last-path.txt");
         _darkModeStateFilePath = Path.Combine(appFolder, "dark-mode.txt");
         _storageDirectoriesStateFilePath = Path.Combine(appFolder, "storage-directories.json");
+        _directoryMappingsStateFilePath = Path.Combine(appFolder, "directory-mappings.json");
+        _checkForUpdatesAtStartupStateFilePath = Path.Combine(appFolder, "check-for-updates-at-startup.txt");
     }
 
     public string? GetLastPath()
@@ -129,6 +133,99 @@ public class PathStateService
             {
                 SaveLastPath(existingPaths[0]);
             }
+        }
+        catch
+        {
+            // Ignore state persistence errors.
+        }
+    }
+
+    /// <summary>
+    /// Gets persisted source-to-destination directory mappings.
+    /// </summary>
+    public IReadOnlyList<DirectoryMapping> GetDirectoryMappings()
+    {
+        try
+        {
+            if (!File.Exists(_directoryMappingsStateFilePath))
+            {
+                return Array.Empty<DirectoryMapping>();
+            }
+
+            var json = File.ReadAllText(_directoryMappingsStateFilePath);
+            var mappings = JsonSerializer.Deserialize<DirectoryMapping[]>(json);
+            return mappings?
+                .Where(mapping =>
+                    !string.IsNullOrWhiteSpace(mapping.SourceRoot) &&
+                    !string.IsNullOrWhiteSpace(mapping.DestinationRoot))
+                .DistinctBy(mapping =>
+                    $"{mapping.SourceRoot}\n{mapping.DestinationRoot}",
+                    StringComparer.OrdinalIgnoreCase)
+                .ToArray() ?? Array.Empty<DirectoryMapping>();
+        }
+        catch
+        {
+            return Array.Empty<DirectoryMapping>();
+        }
+    }
+
+    /// <summary>
+    /// Persists source-to-destination directory mappings.
+    /// </summary>
+    public void SaveDirectoryMappings(IEnumerable<DirectoryMapping> mappings)
+    {
+        try
+        {
+            var existingMappings = mappings
+                .Where(mapping =>
+                    !string.IsNullOrWhiteSpace(mapping.SourceRoot) &&
+                    !string.IsNullOrWhiteSpace(mapping.DestinationRoot))
+                .DistinctBy(mapping =>
+                    $"{mapping.SourceRoot}\n{mapping.DestinationRoot}",
+                    StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            File.WriteAllText(
+                _directoryMappingsStateFilePath,
+                JsonSerializer.Serialize(existingMappings));
+        }
+        catch
+        {
+            // Ignore state persistence errors.
+        }
+    }
+
+    /// <summary>
+    /// Gets whether the app should check for AstroDashboard releases at startup.
+    /// </summary>
+    public bool GetCheckForUpdatesAtStartup()
+    {
+        try
+        {
+            if (!File.Exists(_checkForUpdatesAtStartupStateFilePath))
+            {
+                return true;
+            }
+
+            return bool.TryParse(
+                File.ReadAllText(_checkForUpdatesAtStartupStateFilePath).Trim(),
+                out var enabled)
+                && enabled;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Saves whether the app should check for AstroDashboard releases at startup.
+    /// </summary>
+    public void SaveCheckForUpdatesAtStartup(bool enabled)
+    {
+        try
+        {
+            File.WriteAllText(_checkForUpdatesAtStartupStateFilePath, enabled.ToString());
         }
         catch
         {

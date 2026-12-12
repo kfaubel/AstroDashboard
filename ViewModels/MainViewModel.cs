@@ -40,6 +40,9 @@ public class MainViewModel : BaseViewModel
     private ICommand? _toggleNightReviewCommand;
     private ICommand? _toggleNodeExpansionCommand;
     private ICommand? _settingsCommand;
+    private ICommand? _updateCommand;
+    private ICommand? _checkForUpdatesCommand;
+    private ICommand? _aboutCommand;
     private bool _isDarkModeEnabled;
     private string _selectedPath;
     private List<DirectoryScanner.ProjectData> _allProjects;
@@ -47,6 +50,10 @@ public class MainViewModel : BaseViewModel
     private readonly DispatcherTimer _autoRefreshTimer;
     private readonly SemaphoreSlim _refreshSemaphore;
     private string _lastScanFingerprint;
+    private bool _skeletonTreeDisplayed;
+    private readonly CopyMappingService _copyMappingService;
+    private readonly ObservableCollection<DirectoryMapping> _directoryMappings;
+    private readonly ReleaseUpdateService _releaseUpdateService;
 
     public ObservableCollection<TreeNodeViewModel> TreeNodes
     {
@@ -78,6 +85,8 @@ public class MainViewModel : BaseViewModel
         set => SetProperty(ref _storageDirectories, value);
     }
 
+    public IReadOnlyList<DirectoryMapping> DirectoryMappings => _directoryMappings.ToArray();
+
     public bool IsDarkModeEnabled
     {
         get => _isDarkModeEnabled;
@@ -98,6 +107,9 @@ public class MainViewModel : BaseViewModel
     public ICommand ToggleNodeExpansionCommand => _toggleNodeExpansionCommand ??= new RelayCommand(
         node => ToggleNodeExpansion(node as TreeNodeViewModel),
         node => node is TreeNodeViewModel);
+    public ICommand UpdateCommand => _updateCommand ??= new RelayCommand(_ => _ = UpdateDirectoriesAsync());
+    public ICommand CheckForUpdatesCommand => _checkForUpdatesCommand ??= new RelayCommand(_ => _ = CheckForUpdatesAsync(showResult: true));
+    public ICommand AboutCommand => _aboutCommand ??= new RelayCommand(_ => ShowAbout());
     public ICommand OpenNightInApexAstroCommand => _openNightInApexAstroCommand ??= new RelayCommand(
         path => OpenNightInApexAstro(path as string),
         path => path is string p && !string.IsNullOrWhiteSpace(p));
@@ -120,6 +132,9 @@ public class MainViewModel : BaseViewModel
         _selectedPath = string.Empty;
         _allProjects = new List<DirectoryScanner.ProjectData>();
         _storageDirectories = new ObservableCollection<string>(_pathStateService.GetStorageDirectories());
+        _directoryMappings = new ObservableCollection<DirectoryMapping>(_pathStateService.GetDirectoryMappings());
+        _copyMappingService = new CopyMappingService();
+        _releaseUpdateService = new ReleaseUpdateService();
         if (_storageDirectories.Count > 0)
         {
             _selectedPath = _storageDirectories[0];
@@ -134,6 +149,11 @@ public class MainViewModel : BaseViewModel
         _autoRefreshTimer.Tick += async (_, _) => await AutoRefreshTickAsync();
         _autoRefreshTimer.Start();
         ApplyThemeResources(_isDarkModeEnabled);
+
+        if (_pathStateService.GetCheckForUpdatesAtStartup())
+        {
+            _ = CheckForUpdatesAsync(showResult: false);
+        }
     }
 
     private static bool IsSystemDarkMode()
@@ -263,6 +283,7 @@ public class MainViewModel : BaseViewModel
         if (_storageDirectories.Count > 0)
         {
             SelectedPath = _storageDirectories[0];
+            StatusMessage = "Scanning storage directories...";
             RequestRefresh(forceRebuild: true, isAutoRefresh: false);
         }
     }
@@ -282,9 +303,242 @@ public class MainViewModel : BaseViewModel
         RequestRefresh(forceRebuild: true, isAutoRefresh: false);
     }
 
+    private async Task CheckForUpdatesAsync(bool showResult)
+    {
+        StatusMessage = "Checking for AstroDashboard updates...";
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var update = await _releaseUpdateService.CheckForUpdateAsync(timeout.Token);
+
+            if (update == null)
+            {
+                StatusMessage = "AstroDashboard is up to date.";
+                if (showResult)
+                {
+                    ThemedMessageDialog.ShowMessage(
+                        Application.Current.MainWindow,
+                        "Check for Updates",
+                        $"AstroDashboard {ReleaseUpdateService.GetCurrentVersion()} is up to date.");
+                }
+                return;
+            }
+
+            var accepted = ThemedMessageDialog.ShowConfirmation(
+                Application.Current.MainWindow,
+                "Update Available",
+                $"AstroDashboard {update.Version} is available.",
+                $"Current version: {ReleaseUpdateService.GetCurrentVersion()}{Environment.NewLine}" +
+                $"New version: {update.Version}{Environment.NewLine}" +
+                $"Installer: {update.InstallerAsset.Name}{Environment.NewLine}" +
+                $"Release page: {update.ReleasePageUrl}",
+                okButtonText: "Download and Install",
+                cancelButtonText: "Later");
+
+            if (!accepted)
+            {
+                StatusMessage = $"Update {update.Version} is available.";
+                return;
+            }
+
+            StatusMessage = $"Downloading AstroDashboard {update.Version}...";
+            using var downloadTimeout = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+            var progress = new Progress<long>(downloaded =>
+            {
+                StatusMessage = $"Downloading update: {FormatBytes(downloaded)}";
+            });
+            var installerPath = await _releaseUpdateService.DownloadInstallerAsync(
+                update,
+                progress,
+                downloadTimeout.Token);
+
+            StatusMessage = "Installer downloaded. Launching the installer...";
+            _releaseUpdateService.LaunchInstallerAndExit(installerPath);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "Update check timed out.";
+            if (showResult)
+            {
+                ThemedMessageDialog.ShowMessage(
+                    Application.Current.MainWindow,
+                    "Check for Updates",
+                    "The update check timed out.");
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not check for updates: {ex.Message}";
+            if (showResult)
+            {
+                ThemedMessageDialog.ShowMessage(
+                    Application.Current.MainWindow,
+                    "Check for Updates",
+                    "Could not check for or download an update.",
+                    ex.Message);
+            }
+        }
+    }
+
+    private void ShowAbout()
+    {
+        var dialog = new AboutDialog
+        {
+            Owner = Application.Current.MainWindow
+        };
+        dialog.CheckForUpdatesRequested += (_, _) => _ = CheckForUpdatesAsync(showResult: true);
+        dialog.ShowDialog();
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        string[] units = ["B", "KiB", "MiB", "GiB"];
+        var value = (double)bytes;
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+
+        return $"{value:0.##} {units[unit]}";
+    }
+
+    private async Task UpdateDirectoriesAsync()
+    {
+        if (_directoryMappings.Count == 0)
+        {
+            StatusMessage = "No sync directory mappings configured.";
+            ThemedMessageDialog.ShowMessage(
+                Application.Current.MainWindow,
+                "Sync Captures",
+                "No sync directory mappings are configured.",
+                "Open Settings and add at least one source-to-destination mapping.");
+            return;
+        }
+
+        var progressWindow = new UpdateProgressWindow
+        {
+            Owner = Application.Current.MainWindow
+        };
+        var cancellationTokenSource = new CancellationTokenSource();
+        var progress = new Progress<CopyProgressReport>(report =>
+        {
+            progressWindow.Dispatcher.Invoke(() =>
+            {
+                progressWindow.UpdateProgress(
+                    report.TargetName,
+                    report.CompletedFiles,
+                    report.TotalFiles,
+                    report.CompletedFolders,
+                    report.TotalFolders,
+                    report.CopiedFolders,
+                    report.SkippedFolders,
+                    report.ErrorCount,
+                    report.Elapsed,
+                    report.Status,
+                    report.CurrentFile);
+            });
+        });
+
+        progressWindow.CancelRequested += (_, _) =>
+        {
+            cancellationTokenSource.Cancel();
+            progressWindow.Dispatcher.Invoke(progressWindow.MarkCancelling);
+        };
+
+        progressWindow.Show();
+        progressWindow.ShowCalculating();
+
+        CopyPreview preview;
+        try
+        {
+            preview = await Task.Run(
+                () => _copyMappingService.BuildPreview(_directoryMappings, cancellationTokenSource.Token),
+                cancellationTokenSource.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            progressWindow.Close();
+            StatusMessage = "Update cancelled before copy list was built.";
+            cancellationTokenSource.Dispose();
+            return;
+        }
+
+        if (preview.TotalFoldersToCopy == 0)
+        {
+            progressWindow.SetCompletedSummary(
+                wasCancelled: false,
+                copiedFolders: 0,
+                skippedFolders: preview.SkippedFolders,
+                errorCount: 0,
+                errors: Array.Empty<string>());
+            progressWindow.MarkCompleted();
+            StatusMessage = $"Nothing to copy. Skipped {preview.SkippedFolders} existing destination folder(s).";
+            cancellationTokenSource.Dispose();
+            return;
+        }
+
+        progressWindow.ShowPreview(
+            preview.Items,
+            preview.SkippedFolders,
+            preview.HasUnknownMeasurements);
+
+        var shouldProceed = await progressWindow.WaitForProceedAsync();
+        if (!shouldProceed)
+        {
+            progressWindow.Close();
+            StatusMessage = "Update cancelled before copying started.";
+            cancellationTokenSource.Dispose();
+            return;
+        }
+
+        CopyUpdateResult result;
+        try
+        {
+            result = await Task.Run(
+                () => _copyMappingService.UpdateCandidates(
+                    progressWindow.GetSelectedCandidates(),
+                    preview.SkippedFolders,
+                    progress,
+                    cancellationTokenSource.Token),
+                cancellationTokenSource.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            result = new CopyUpdateResult(0, 0, 0, Array.Empty<string>(), true);
+        }
+        catch (Exception ex)
+        {
+            result = new CopyUpdateResult(0, 0, 1, new[] { ex.Message }, false);
+        }
+
+        progressWindow.Dispatcher.Invoke(() =>
+        {
+            progressWindow.SetCompletedSummary(
+                result.WasCancelled,
+                result.CopiedFolders,
+                result.SkippedFolders,
+                result.ErrorCount,
+                result.Errors);
+            progressWindow.MarkCompleted();
+        });
+
+        StatusMessage = result.WasCancelled
+            ? $"Update cancelled. Copied {result.CopiedFolders} folder(s); skipped {result.SkippedFolders} existing folder(s)."
+            : $"Update complete. Copied {result.CopiedFolders} folder(s); skipped {result.SkippedFolders} existing folder(s); {result.ErrorCount} error(s).";
+
+        cancellationTokenSource.Dispose();
+    }
+
     private void OpenSettings()
     {
-        var dialog = new SettingsDialog(new List<string>(_storageDirectories))
+        var dialog = new SettingsDialog(
+            new List<string>(_storageDirectories),
+            new List<DirectoryMapping>(_directoryMappings),
+            _pathStateService.GetCheckForUpdatesAtStartup(),
+            IsDarkModeEnabled)
         {
             Owner = Application.Current.MainWindow
         };
@@ -297,7 +551,16 @@ public class MainViewModel : BaseViewModel
                 _storageDirectories.Add(path);
             }
 
+            _directoryMappings.Clear();
+            foreach (var mapping in dialog.DirectoryMappings)
+            {
+                _directoryMappings.Add(mapping);
+            }
+
             _pathStateService.SaveStorageDirectories(_storageDirectories);
+            _pathStateService.SaveDirectoryMappings(_directoryMappings);
+            _pathStateService.SaveCheckForUpdatesAtStartup(dialog.CheckForUpdatesAtStartup);
+            IsDarkModeEnabled = dialog.IsDarkModeEnabled;
             SelectedPath = _storageDirectories.FirstOrDefault() ?? string.Empty;
             RequestRefresh(forceRebuild: true, isAutoRefresh: false);
         }
@@ -347,26 +610,79 @@ public class MainViewModel : BaseViewModel
             }
 
             _pathStateService.SaveLastPath(existingDirectories[0]);
-            var scannedProjects = await Task.Run(() =>
+            var skeletonProjects = isAutoRefresh
+                ? null
+                : await Task.Run(() =>
             {
                 var combinedProjects = new List<DirectoryScanner.ProjectData>();
                 foreach (var storageDirectory in existingDirectories)
                 {
-                    combinedProjects.AddRange(_scanner.ScanDirectory(storageDirectory));
+                    combinedProjects.AddRange(_scanner.ScanDirectoryStructure(storageDirectory));
                 }
 
                 return combinedProjects;
             });
+
+            if (skeletonProjects != null)
+            {
+                _allProjects = skeletonProjects;
+                _skeletonTreeDisplayed = skeletonProjects.Count > 0;
+                if (_allProjects.Count == 0)
+                {
+                    StatusMessage = "No astrophotography data found.";
+                    TreeNodes.Clear();
+                    VisibleTreeNodes.Clear();
+                }
+                else
+                {
+                    BuildTreeStructure();
+                    StatusMessage = "Loading project details...";
+                }
+            }
+
+            var scannedProjects = new List<DirectoryScanner.ProjectData>();
+            foreach (var storageDirectory in existingDirectories)
+            {
+                var storageSkeletons = skeletonProjects?.Where(project =>
+                    string.Equals(project.StoragePath, storageDirectory, StringComparison.OrdinalIgnoreCase))
+                    .ToList() ?? new List<DirectoryScanner.ProjectData>();
+
+                if (skeletonProjects == null)
+                {
+                    storageSkeletons = _scanner.ScanDirectoryStructure(storageDirectory);
+                }
+
+                var detailedStorageProjects = new List<DirectoryScanner.ProjectData>();
+                foreach (var skeletonProject in storageSkeletons)
+                {
+                    var detailedProject = await Task.Run(() => _scanner.ScanProjectDetails(skeletonProject));
+                    detailedStorageProjects.Add(detailedProject);
+                    scannedProjects.Add(detailedProject);
+
+                    if (!isAutoRefresh)
+                    {
+                        _allProjects = new List<DirectoryScanner.ProjectData>(scannedProjects);
+                        if (_allProjects.Count > 0)
+                        {
+                            BuildTreeStructure();
+                            StatusMessage =
+                                $"Loaded {scannedProjects.Count} of {skeletonProjects?.Count ?? storageSkeletons.Count} project(s)...";
+                        }
+                    }
+                }
+            }
             var currentFingerprint = CreateScanFingerprint(scannedProjects);
-            var hasChanges = forceRebuild || !string.Equals(_lastScanFingerprint, currentFingerprint, StringComparison.Ordinal);
+            var fingerprintChanged = !string.Equals(_lastScanFingerprint, currentFingerprint, StringComparison.Ordinal);
+            var hasChanges = forceRebuild || fingerprintChanged || _skeletonTreeDisplayed;
+            _allProjects = scannedProjects;
 
             if (!hasChanges)
             {
                 return;
             }
 
-            _allProjects = scannedProjects;
             _lastScanFingerprint = currentFingerprint;
+            _skeletonTreeDisplayed = false;
 
             if (_allProjects.Count == 0)
             {
@@ -867,7 +1183,18 @@ public class MainViewModel : BaseViewModel
                 .Append(project.ProjectName)
                 .Append('|')
                 .Append(project.Files.Count)
+                .Append('|')
+                .Append(project.ProjectSizeBytes)
                 .AppendLine();
+
+            foreach (var nightSize in project.NightSizeBytes
+                .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                fingerprintBuilder.Append(nightSize.Key)
+                    .Append("|size:")
+                    .Append(nightSize.Value)
+                    .AppendLine();
+            }
 
             foreach (var file in project.Files
                 .OrderBy(f => f.NightFolderPath, StringComparer.OrdinalIgnoreCase)
@@ -1015,6 +1342,9 @@ public class MainViewModel : BaseViewModel
                             reviewed: isReviewed,
                             fileCount: nightGroup.Count(),
                             totalExposureMinutes: nightGroup.Sum(f => f.ExposureMinutes),
+                            projectSizeBytes: projectGroup
+                                .Select(p => p.NightSizeBytes.TryGetValue(nightFolderPath, out var size) ? (long?)size : null)
+                                .FirstOrDefault(size => size.HasValue),
                             averageRms: nightGroup.Average(f => f.Rms),
                             averageHfr: nightGroup.Average(f => f.Hfr),
                             maxRms: nightGroup.Max(f => f.Rms),
@@ -1075,6 +1405,11 @@ public class MainViewModel : BaseViewModel
                         associatedData: projectFolderPath,
                         fileCount: projectFiles.Count,
                         totalExposureMinutes: projectFiles.Sum(f => f.ExposureMinutes),
+                        projectSizeBytes: projectGroup
+                            .Select(p => p.ProjectSizeBytes)
+                            .Where(size => size >= 0)
+                            .Distinct()
+                            .FirstOrDefault(),
                         averageRms: projectFiles.Any() ? projectFiles.Average(f => f.Rms) : null,
                         averageHfr: projectFiles.Any() ? projectFiles.Average(f => f.Hfr) : null,
                         maxRms: projectFiles.Any() ? projectFiles.Max(f => f.Rms) : null,

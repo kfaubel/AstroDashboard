@@ -19,6 +19,7 @@ public class TreeNodeViewModel : BaseViewModel
     public int Depth { get; private set; }
     public int? FileCount { get; }
     public double? TotalExposureMinutes { get; }
+    public long? ProjectSizeBytes { get; }
     public double? AverageRms { get; }
     public double? MaxRms { get; }
     public double? AverageHfr { get; }
@@ -29,6 +30,9 @@ public class TreeNodeViewModel : BaseViewModel
     public string FileCountText => FileCount.HasValue ? FileCount.Value.ToString(CultureInfo.InvariantCulture) : string.Empty;
     public string MinutesText => TotalExposureMinutes.HasValue
         ? FormatAsHoursMinutes(TotalExposureMinutes.Value)
+        : string.Empty;
+    public string ProjectSizeText => ProjectSizeBytes.HasValue
+        ? FormatGigabytes(ProjectSizeBytes.Value)
         : string.Empty;
     public string AverageRmsText => FormatAvgMax(AverageRms, MaxRms);
     public string AverageHfrText => FormatAvgMax(AverageHfr, MaxHfr);
@@ -85,6 +89,13 @@ public class TreeNodeViewModel : BaseViewModel
             max.Value);
     }
 
+    private static string FormatGigabytes(long sizeBytes)
+    {
+        const double bytesPerGigabyte = 1024d * 1024d * 1024d;
+        var gigabytes = Math.Max(0, sizeBytes) / bytesPerGigabyte;
+        return string.Format(CultureInfo.InvariantCulture, "{0:F2}", gigabytes);
+    }
+
     public bool IsExpanded
     {
         get => _isExpanded;
@@ -111,6 +122,7 @@ public class TreeNodeViewModel : BaseViewModel
         int depth = 0,
         int? fileCount = null,
         double? totalExposureMinutes = null,
+        long? projectSizeBytes = null,
         double? averageRms = null,
         double? averageHfr = null,
         double? snr = null,
@@ -128,6 +140,7 @@ public class TreeNodeViewModel : BaseViewModel
         Depth = depth;
         FileCount = fileCount;
         TotalExposureMinutes = totalExposureMinutes;
+        ProjectSizeBytes = projectSizeBytes;
         AverageRms = averageRms;
         MaxRms = maxRms;
         AverageHfr = averageHfr;

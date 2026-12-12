@@ -1,0 +1,146 @@
+<Window x:Class="AstroDashboard.Views.UpdateProgressWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Sync Captures"
+        Height="680"
+        Width="1040"
+        MinHeight="520"
+        MinWidth="820"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource SurfaceBrush}">
+    <Grid Margin="18" TextElement.FontSize="15">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="12"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="12"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="12"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="8"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="16"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock x:Name="TargetTextBlock"
+                   Grid.Row="0"
+                   Text="Preparing update..."
+                   FontSize="16"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource PrimaryTextBrush}"
+                   TextWrapping="Wrap"/>
+
+        <ProgressBar x:Name="UpdateProgressBar"
+                     Grid.Row="2"
+                     Height="22"
+                     Minimum="0"
+                     Maximum="100"/>
+
+        <StackPanel Grid.Row="4">
+            <TextBlock x:Name="StatusTextBlock"
+                       Text="Starting..."
+                       Foreground="{DynamicResource PrimaryTextBrush}"/>
+            <TextBlock x:Name="TimeRemainingTextBlock"
+                       Margin="0,4,0,0"
+                       Text="Time remaining: calculating..."
+                       Foreground="{DynamicResource SecondaryTextBrush}"/>
+            <TextBlock x:Name="CurrentFileTextBlock"
+                       Margin="0,4,0,0"
+                       Text="Current file:"
+                       Foreground="{DynamicResource SecondaryTextBrush}"
+                       TextWrapping="NoWrap"
+                       TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+
+        <StackPanel Grid.Row="6"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right">
+            <Button x:Name="SelectAllButton"
+                    Width="90"
+                    Height="28"
+                    Margin="0,0,8,0"
+                    Content="Select All"
+                    Click="SelectAllButton_Click"
+                    Background="{DynamicResource ReviewActionBackgroundBrush}"
+                    BorderBrush="{DynamicResource ReviewActionBorderBrush}"
+                    Foreground="{DynamicResource ReviewActionForegroundBrush}"/>
+            <Button x:Name="SelectNoneButton"
+                    Width="90"
+                    Height="28"
+                    Content="Select None"
+                    Click="SelectNoneButton_Click"
+                    Background="{DynamicResource ReviewActionBackgroundBrush}"
+                    BorderBrush="{DynamicResource ReviewActionBorderBrush}"
+                    Foreground="{DynamicResource ReviewActionForegroundBrush}"/>
+        </StackPanel>
+
+        <ListView x:Name="PreviewListView"
+                  Grid.Row="8"
+                  BorderBrush="{DynamicResource BorderBrush}"
+                  BorderThickness="1"
+                  Background="{DynamicResource WindowBackgroundBrush}"
+                  Foreground="{DynamicResource PrimaryTextBrush}"
+                  ScrollViewer.VerticalScrollBarVisibility="Auto"
+                  ScrollViewer.HorizontalScrollBarVisibility="Auto">
+            <ListView.Resources>
+                <Style TargetType="ListViewItem">
+                    <Setter Property="Background" Value="{DynamicResource WindowBackgroundBrush}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource RowDividerBrush}"/>
+                    <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                    <Setter Property="Padding" Value="4,3"/>
+                    <Setter Property="MinHeight" Value="28"/>
+                </Style>
+                <Style TargetType="GridViewColumnHeader">
+                    <Setter Property="Background" Value="{DynamicResource ColumnHeaderBrush}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource ColumnDividerBrush}"/>
+                    <Setter Property="BorderThickness" Value="0,0,1,1"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                    <Setter Property="Padding" Value="6,4"/>
+                </Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+                </Style>
+            </ListView.Resources>
+            <ListView.View>
+                <GridView>
+                    <GridViewColumn Header="Copy" Width="56">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center"/>
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                    <GridViewColumn Header="Source" Width="430" DisplayMemberBinding="{Binding SourceSummary}"/>
+                    <GridViewColumn Header="Destination" Width="430" DisplayMemberBinding="{Binding DestinationSummary}"/>
+                </GridView>
+            </ListView.View>
+        </ListView>
+
+        <StackPanel Grid.Row="10"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right">
+            <Button x:Name="ProceedButton"
+                    Width="110"
+                    Height="32"
+                    Margin="0,0,8,0"
+                    Content="Proceed"
+                    Click="ProceedButton_Click"
+                    Background="{DynamicResource PrimaryButtonBackgroundBrush}"
+                    BorderBrush="{DynamicResource PrimaryButtonBackgroundBrush}"
+                    Foreground="{DynamicResource PrimaryButtonForegroundBrush}"/>
+            <Button x:Name="ActionButton"
+                    Width="110"
+                    Height="32"
+                    Content="Cancel"
+                    Click="ActionButton_Click"
+                    Background="{DynamicResource ReviewActionBackgroundBrush}"
+                    BorderBrush="{DynamicResource ReviewActionBorderBrush}"
+                    Foreground="{DynamicResource ReviewActionForegroundBrush}"/>
+        </StackPanel>
+    </Grid>
+</Window>

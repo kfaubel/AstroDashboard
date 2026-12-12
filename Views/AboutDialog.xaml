@@ -1,0 +1,54 @@
+<Window x:Class="AstroDashboard.Views.AboutDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="About AstroDashboard"
+        Width="520"
+        Height="230"
+        MinWidth="520"
+        MinHeight="230"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="{DynamicResource SurfaceBrush}">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="10"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="AstroDashboard"
+                   FontSize="20"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource PrimaryTextBrush}"/>
+
+        <TextBlock x:Name="VersionTextBlock"
+                   Grid.Row="2"
+                   FontSize="14"
+                   Foreground="{DynamicResource PrimaryTextBrush}"/>
+
+        <StackPanel Grid.Row="4"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right">
+            <Button x:Name="CheckForUpdatesButton"
+                    Width="150"
+                    Height="32"
+                    Margin="0,0,8,0"
+                    Click="CheckForUpdatesButton_Click"
+                    Background="{DynamicResource PrimaryButtonBackgroundBrush}"
+                    BorderBrush="{DynamicResource PrimaryButtonBackgroundBrush}"
+                    Foreground="{DynamicResource PrimaryButtonForegroundBrush}">
+                Check for Updates
+            </Button>
+            <Button Width="90"
+                    Height="32"
+                    Click="CloseButton_Click"
+                    Background="{DynamicResource ReviewActionBackgroundBrush}"
+                    BorderBrush="{DynamicResource ReviewActionBorderBrush}"
+                    Foreground="{DynamicResource ReviewActionForegroundBrush}">
+                Close
+            </Button>
+        </StackPanel>
+    </Grid>
+</Window>

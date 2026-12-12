@@ -21,6 +21,8 @@ public class DirectoryScanner
         public string ProjectName { get; set; } = string.Empty;
         public string ProjectFolderPath { get; set; } = string.Empty;
         public bool HasVisibleSiblingFoldersBesidesData { get; set; }
+        public long ProjectSizeBytes { get; set; }
+        public Dictionary<string, long> NightSizeBytes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public List<AstronomyData> Files { get; set; } = new();
     }
 
@@ -35,6 +37,77 @@ public class DirectoryScanner
 
         ScanDirectoryRecursive(rootPath, rootPath, results);
         return results;
+    }
+
+    /// <summary>
+    /// Finds storage/telescope/project structure without reading file metrics or folder sizes.
+    /// </summary>
+    public List<ProjectData> ScanDirectoryStructure(string rootPath)
+    {
+        var results = new List<ProjectData>();
+
+        if (!Directory.Exists(rootPath))
+        {
+            throw new DirectoryNotFoundException($"Root directory not found: {rootPath}");
+        }
+
+        ScanDirectoryStructureRecursive(rootPath, rootPath, results);
+        return results;
+    }
+
+    /// <summary>
+    /// Reads FITS metrics and folder sizes for one project discovered by ScanDirectoryStructure.
+    /// </summary>
+    public ProjectData ScanProjectDetails(ProjectData project)
+    {
+        if (string.IsNullOrWhiteSpace(project.ProjectFolderPath))
+        {
+            return project;
+        }
+
+        var dataPath = Path.Combine(project.ProjectFolderPath, "Data");
+        if (!Directory.Exists(dataPath))
+        {
+            return project;
+        }
+
+        project.ProjectSizeBytes = GetDirectorySize(project.ProjectFolderPath);
+        project.NightSizeBytes = GetNightSizeMap(project.ProjectFolderPath);
+        project.Files = ScanDataFolder(dataPath);
+        return project;
+    }
+
+    private void ScanDirectoryStructureRecursive(string rootPath, string currentPath, List<ProjectData> results)
+    {
+        try
+        {
+            foreach (var dir in Directory.GetDirectories(currentPath))
+            {
+                var dirName = Path.GetFileName(dir);
+                if (dirName == DataFolderName)
+                {
+                    var projectPath = Path.GetDirectoryName(dir)!;
+                    var pathParts = GetPathParts(rootPath, projectPath);
+                    results.Add(new ProjectData
+                    {
+                        StorageName = Path.GetFileName(Path.TrimEndingDirectorySeparator(rootPath)),
+                        StoragePath = rootPath,
+                        TelescopeName = pathParts.Item1,
+                        ProjectName = pathParts.Item2,
+                        ProjectFolderPath = projectPath,
+                        HasVisibleSiblingFoldersBesidesData = HasVisibleSiblingFoldersBesidesData(projectPath),
+                        Files = new List<AstronomyData>()
+                    });
+                }
+                else
+                {
+                    ScanDirectoryStructureRecursive(rootPath, dir, results);
+                }
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     private void ScanDirectoryRecursive(string rootPath, string currentPath, List<ProjectData> results)
@@ -61,6 +134,8 @@ public class DirectoryScanner
                         ProjectName = pathParts.Item2,
                         ProjectFolderPath = projectPath,
                         HasVisibleSiblingFoldersBesidesData = HasVisibleSiblingFoldersBesidesData(projectPath),
+                        ProjectSizeBytes = GetDirectorySize(projectPath),
+                        NightSizeBytes = GetNightSizeMap(projectPath),
                         Files = ScanDataFolder(dir)
                     };
 
@@ -308,5 +383,72 @@ public class DirectoryScanner
         }
 
         return false;
+    }
+
+    private static long GetDirectorySize(string directoryPath)
+    {
+        long size = 0;
+
+        try
+        {
+            foreach (var filePath in Directory.EnumerateFiles(directoryPath, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    var attributes = File.GetAttributes(filePath);
+                    if (attributes.HasFlag(FileAttributes.ReparsePoint))
+                    {
+                        continue;
+                    }
+
+                    size += new FileInfo(filePath).Length;
+                }
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+
+        return size;
+    }
+
+    private static Dictionary<string, long> GetNightSizeMap(string projectPath)
+    {
+        var result = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        var dataPath = Path.Combine(projectPath, "Data");
+
+        if (!Directory.Exists(dataPath))
+        {
+            return result;
+        }
+
+        try
+        {
+            foreach (var nightPath in Directory.EnumerateDirectories(dataPath))
+            {
+                var nightName = Path.GetFileName(nightPath);
+                if (NightFolderPattern.IsMatch(nightName))
+                {
+                    result[nightPath] = GetDirectorySize(nightPath);
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+
+        return result;
     }
 }
