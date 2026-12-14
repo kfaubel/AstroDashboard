@@ -308,7 +308,7 @@ public sealed class CopyMappingService
                                 nightName,
                                 typeName,
                                 BuildSourceSummary(mapping.SourceRoot, dateName, targetName),
-                                BuildDestinationSummary(mapping.DestinationRoot, targetName),
+                                BuildDestinationSummary(mapping.DestinationRoot, targetName, nightName),
                                 typeFolder,
                                 destinationFolder));
                         }
@@ -521,9 +521,9 @@ public sealed class CopyMappingService
         return $"{Path.GetFileName(Path.TrimEndingDirectorySeparator(sourceRoot))}\\{dateName}\\{targetName}";
     }
 
-    private static string BuildDestinationSummary(string destinationRoot, string targetName)
+    private static string BuildDestinationSummary(string destinationRoot, string targetName, string nightName)
     {
-        return $"{Path.GetFileName(Path.TrimEndingDirectorySeparator(destinationRoot))}\\{targetName}";
+        return $"{Path.GetFileName(Path.TrimEndingDirectorySeparator(destinationRoot))}\\{targetName}\\Data\\{nightName}";
     }
 
     private static IReadOnlyList<string> BuildPreviewTable(

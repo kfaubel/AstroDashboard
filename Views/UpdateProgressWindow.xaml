@@ -45,9 +45,15 @@
                        Margin="0,4,0,0"
                        Text="Time remaining: calculating..."
                        Foreground="{DynamicResource SecondaryTextBrush}"/>
+            <TextBlock x:Name="CurrentFolderTextBlock"
+                       Margin="0,4,0,0"
+                       Text="Current folder:"
+                       Foreground="{DynamicResource SecondaryTextBrush}"
+                       TextWrapping="NoWrap"
+                       TextTrimming="CharacterEllipsis"/>
             <TextBlock x:Name="CurrentFileTextBlock"
                        Margin="0,4,0,0"
-                       Text="Current file:"
+                       Text="  Current file:"
                        Foreground="{DynamicResource SecondaryTextBrush}"
                        TextWrapping="NoWrap"
                        TextTrimming="CharacterEllipsis"/>

@@ -22,7 +22,7 @@ using MessageBox = System.Windows.MessageBox;
 
 namespace AstroDashboard.ViewModels;
 
-public class MainViewModel : BaseViewModel
+public class MainViewModel : BaseViewModel, IDisposable
 {
     private static readonly char[] FilterDisplayOrder = ['L', 'R', 'G', 'B', 'S', 'H', 'O'];
     private const string ApexAstroReviewedFileName = ".apexastro.reviewed.json";
@@ -48,12 +48,15 @@ public class MainViewModel : BaseViewModel
     private List<DirectoryScanner.ProjectData> _allProjects;
     private ObservableCollection<string> _storageDirectories;
     private readonly DispatcherTimer _autoRefreshTimer;
+    private readonly DispatcherTimer _fileChangeDebounceTimer;
+    private readonly List<FileSystemWatcher> _storageWatchers;
     private readonly SemaphoreSlim _refreshSemaphore;
     private string _lastScanFingerprint;
     private bool _skeletonTreeDisplayed;
     private readonly CopyMappingService _copyMappingService;
     private readonly ObservableCollection<DirectoryMapping> _directoryMappings;
     private readonly ReleaseUpdateService _releaseUpdateService;
+    private bool _disposed;
 
     public ObservableCollection<TreeNodeViewModel> TreeNodes
     {
@@ -135,6 +138,12 @@ public class MainViewModel : BaseViewModel
         _directoryMappings = new ObservableCollection<DirectoryMapping>(_pathStateService.GetDirectoryMappings());
         _copyMappingService = new CopyMappingService();
         _releaseUpdateService = new ReleaseUpdateService();
+        _storageWatchers = new List<FileSystemWatcher>();
+        _fileChangeDebounceTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(2)
+        };
+        _fileChangeDebounceTimer.Tick += FileChangeDebounceTimerTick;
         if (_storageDirectories.Count > 0)
         {
             _selectedPath = _storageDirectories[0];
@@ -144,10 +153,11 @@ public class MainViewModel : BaseViewModel
         RefreshCommand = new RelayCommand(_ => RefreshCurrentPath());
         _autoRefreshTimer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromSeconds(15)
+            Interval = TimeSpan.FromMinutes(1)
         };
-        _autoRefreshTimer.Tick += async (_, _) => await AutoRefreshTickAsync();
+        _autoRefreshTimer.Tick += AutoRefreshTimerTick;
         _autoRefreshTimer.Start();
+        ConfigureStorageWatchers();
         ApplyThemeResources(_isDarkModeEnabled);
 
         if (_pathStateService.GetCheckForUpdatesAtStartup())
@@ -283,6 +293,7 @@ public class MainViewModel : BaseViewModel
         if (_storageDirectories.Count > 0)
         {
             SelectedPath = _storageDirectories[0];
+            ConfigureStorageWatchers();
             StatusMessage = "Scanning storage directories...";
             RequestRefresh(forceRebuild: true, isAutoRefresh: false);
         }
@@ -562,8 +573,29 @@ public class MainViewModel : BaseViewModel
             _pathStateService.SaveCheckForUpdatesAtStartup(dialog.CheckForUpdatesAtStartup);
             IsDarkModeEnabled = dialog.IsDarkModeEnabled;
             SelectedPath = _storageDirectories.FirstOrDefault() ?? string.Empty;
+            ConfigureStorageWatchers();
             RequestRefresh(forceRebuild: true, isAutoRefresh: false);
         }
+    }
+
+    /// <summary>
+    /// Stops timers/watchers and disposes resources owned by the view model.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _autoRefreshTimer.Stop();
+        _autoRefreshTimer.Tick -= AutoRefreshTimerTick;
+        _fileChangeDebounceTimer.Stop();
+        _fileChangeDebounceTimer.Tick -= FileChangeDebounceTimerTick;
+        StopStorageWatchers();
+        _refreshSemaphore.Dispose();
+        _releaseUpdateService.Dispose();
     }
 
     private async Task AutoRefreshTickAsync()
@@ -571,12 +603,115 @@ public class MainViewModel : BaseViewModel
         await RefreshCurrentPathAsync(forceRebuild: false, isAutoRefresh: true);
     }
 
+    private async void AutoRefreshTimerTick(object? sender, EventArgs e)
+    {
+        await AutoRefreshTickAsync();
+    }
+
+    private async void FileChangeDebounceTimerTick(object? sender, EventArgs e)
+    {
+        _fileChangeDebounceTimer.Stop();
+        await RefreshCurrentPathAsync(
+            forceRebuild: false,
+            isAutoRefresh: true,
+            showSkeletonFirst: true,
+            waitForLock: true);
+    }
+
+    private void ConfigureStorageWatchers()
+    {
+        StopStorageWatchers();
+
+        foreach (var storageDirectory in _storageDirectories
+            .Where(Directory.Exists)
+            .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var watcher = new FileSystemWatcher(storageDirectory)
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.FileName |
+                               NotifyFilters.DirectoryName |
+                               NotifyFilters.LastWrite |
+                               NotifyFilters.CreationTime |
+                               NotifyFilters.Size
+            };
+
+            watcher.Created += StorageWatcherOnChanged;
+            watcher.Changed += StorageWatcherOnChanged;
+            watcher.Deleted += StorageWatcherOnChanged;
+            watcher.Renamed += StorageWatcherOnRenamed;
+            watcher.Error += StorageWatcherOnError;
+            watcher.EnableRaisingEvents = true;
+            _storageWatchers.Add(watcher);
+        }
+    }
+
+    private void StopStorageWatchers()
+    {
+        foreach (var watcher in _storageWatchers)
+        {
+            watcher.EnableRaisingEvents = false;
+            watcher.Created -= StorageWatcherOnChanged;
+            watcher.Changed -= StorageWatcherOnChanged;
+            watcher.Deleted -= StorageWatcherOnChanged;
+            watcher.Renamed -= StorageWatcherOnRenamed;
+            watcher.Error -= StorageWatcherOnError;
+            watcher.Dispose();
+        }
+
+        _storageWatchers.Clear();
+    }
+
+    private void StorageWatcherOnChanged(object sender, FileSystemEventArgs e)
+    {
+        QueueRefreshFromFileSystemEvent();
+    }
+
+    private void StorageWatcherOnRenamed(object sender, RenamedEventArgs e)
+    {
+        QueueRefreshFromFileSystemEvent();
+    }
+
+    private void StorageWatcherOnError(object sender, ErrorEventArgs e)
+    {
+        QueueRefreshFromFileSystemEvent();
+    }
+
+    private void QueueRefreshFromFileSystemEvent()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null)
+        {
+            return;
+        }
+
+        _ = dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _fileChangeDebounceTimer.Stop();
+            _fileChangeDebounceTimer.Start();
+        }));
+    }
+
     private void RequestRefresh(bool forceRebuild, bool isAutoRefresh)
     {
         _ = RefreshCurrentPathAsync(forceRebuild, isAutoRefresh);
     }
 
-    private async Task RefreshCurrentPathAsync(bool forceRebuild, bool isAutoRefresh)
+    private async Task RefreshCurrentPathAsync(
+        bool forceRebuild,
+        bool isAutoRefresh,
+        bool showSkeletonFirst = false,
+        bool waitForLock = false)
     {
         var existingDirectories = _storageDirectories
             .Where(Directory.Exists)
@@ -593,9 +728,18 @@ public class MainViewModel : BaseViewModel
             return;
         }
 
-        var lockAcquired = isAutoRefresh
-            ? await _refreshSemaphore.WaitAsync(0)
-            : await _refreshSemaphore.WaitAsync(TimeSpan.FromSeconds(5));
+        bool lockAcquired;
+        if (waitForLock)
+        {
+            await _refreshSemaphore.WaitAsync();
+            lockAcquired = true;
+        }
+        else
+        {
+            lockAcquired = isAutoRefresh
+                ? await _refreshSemaphore.WaitAsync(0)
+                : await _refreshSemaphore.WaitAsync(TimeSpan.FromSeconds(5));
+        }
 
         if (!lockAcquired)
         {
@@ -610,9 +754,9 @@ public class MainViewModel : BaseViewModel
             }
 
             _pathStateService.SaveLastPath(existingDirectories[0]);
-            var skeletonProjects = isAutoRefresh
-                ? null
-                : await Task.Run(() =>
+            var shouldShowSkeletonFirst = showSkeletonFirst || !isAutoRefresh;
+            var skeletonProjects = shouldShowSkeletonFirst
+                ? await Task.Run(() =>
             {
                 var combinedProjects = new List<DirectoryScanner.ProjectData>();
                 foreach (var storageDirectory in existingDirectories)
@@ -621,7 +765,8 @@ public class MainViewModel : BaseViewModel
                 }
 
                 return combinedProjects;
-            });
+            })
+                : null;
 
             if (skeletonProjects != null)
             {
@@ -636,7 +781,9 @@ public class MainViewModel : BaseViewModel
                 else
                 {
                     BuildTreeStructure();
-                    StatusMessage = "Loading project details...";
+                    StatusMessage = isAutoRefresh
+                        ? "Detected changes. Loading project details..."
+                        : "Loading project details...";
                 }
             }
 

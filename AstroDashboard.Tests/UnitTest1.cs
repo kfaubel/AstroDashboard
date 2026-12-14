@@ -142,7 +142,7 @@ public sealed class CopyMappingServiceTests : IDisposable
         Assert.StartsWith("Files", preview.Lines[0]);
         Assert.Contains(" | Source", preview.Lines[0]);
         Assert.Contains(" | Destination", preview.Lines[0]);
-        Assert.Contains("TaurusCapture\\2026-11-18\\M 42 - Orion Nebular Panel 2 | Taurus\\M 42 - Orion Nebular Panel 2", preview.Lines[2]);
+        Assert.Contains("TaurusCapture\\2026-11-18\\M 42 - Orion Nebular Panel 2 | Taurus\\M 42 - Orion Nebular Panel 2\\Data\\NIGHT_2026-11-18", preview.Lines[2]);
     }
 
     [Fact]

@@ -39,7 +39,8 @@ public partial class UpdateProgressWindow : Window
         TargetTextBlock.Text = "Preparing update...";
         StatusTextBlock.Text = "Calculating files and total size...";
         TimeRemainingTextBlock.Text = "Time remaining: calculating...";
-        CurrentFileTextBlock.Text = "Current file:";
+        CurrentFolderTextBlock.Text = "Current folder:";
+        CurrentFileTextBlock.Text = "  Current file:";
         _previewRows.Clear();
     }
 
@@ -111,11 +112,14 @@ public partial class UpdateProgressWindow : Window
 
         TargetTextBlock.Text = targetName;
         UpdateProgressBar.Value = percent;
-        StatusTextBlock.Text = $"{status}  |  Files: {completedFiles}/{Math.Max(completedFiles, totalFiles)}  |  Folders: {completedFolders}/{totalFolders}  |  Errors: {errorCount}";
+        StatusTextBlock.Text = $"{status}  |  Folders: {completedFolders}/{totalFolders}  |  Errors: {errorCount}";
 
+        CurrentFolderTextBlock.Text = string.IsNullOrWhiteSpace(currentFile)
+            ? "Current folder:"
+            : $"Current folder: {GetFriendlyFolderPath(currentFile)}";
         CurrentFileTextBlock.Text = string.IsNullOrWhiteSpace(currentFile)
-            ? "Current file:"
-            : $"Current file: {GetFriendlyFilePath(currentFile)}";
+            ? "  Current file:"
+            : $"  Current file: {Path.GetFileName(currentFile)}";
 
         if (completedFiles > 0 && completedFiles < totalFiles)
         {
@@ -144,7 +148,8 @@ public partial class UpdateProgressWindow : Window
         ActionButton.IsEnabled = true;
         ActionButton.Content = "Close";
         UpdateProgressBar.Value = 100;
-        CurrentFileTextBlock.Text = "Current file:";
+        CurrentFolderTextBlock.Text = "Current folder:";
+        CurrentFileTextBlock.Text = "  Current file:";
     }
 
     public void MarkCancelling()
@@ -179,7 +184,8 @@ public partial class UpdateProgressWindow : Window
                 ? "No more folders will be copied."
                 : "Time remaining: complete";
         }
-        CurrentFileTextBlock.Text = "Current file:";
+        CurrentFolderTextBlock.Text = "Current folder:";
+        CurrentFileTextBlock.Text = "  Current file:";
     }
 
     private void PreviewRow_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -239,18 +245,24 @@ public partial class UpdateProgressWindow : Window
         return $"{value:0.##} {units[unitIndex]}";
     }
 
-    private static string GetFriendlyFilePath(string fullPath)
+    private static string GetFriendlyFolderPath(string fullPath)
     {
-        var fileName = Path.GetFileName(fullPath);
-        if (string.IsNullOrWhiteSpace(fileName))
+        var directory = Path.GetDirectoryName(fullPath);
+        if (string.IsNullOrWhiteSpace(directory))
         {
-            return fullPath;
+            return string.Empty;
         }
 
-        var parent = Path.GetFileName(Path.GetDirectoryName(fullPath) ?? string.Empty);
-        return string.IsNullOrWhiteSpace(parent)
-            ? fileName
-            : $"{parent}\\{fileName}";
+        var relativeSegments = new List<string>();
+        var directoryInfo = new DirectoryInfo(directory);
+        while (directoryInfo != null && relativeSegments.Count < 4)
+        {
+            relativeSegments.Add(directoryInfo.Name);
+            directoryInfo = directoryInfo.Parent;
+        }
+
+        relativeSegments.Reverse();
+        return string.Join("\\", relativeSegments);
     }
 
     private void ActionButton_Click(object sender, RoutedEventArgs e)

@@ -21,7 +21,9 @@ AstroDashboard is a .NET 8 WPF application using the MVVM pattern:
 - `PathStateService` persists local preferences and configured storage-directory paths.
 - The settings dialog maintains an ordered list of storage roots.
 - The display hierarchy is **Storage -> Telescope -> Project -> Filter/Night**.
-- The application refreshes all configured roots every 15 seconds and rebuilds the UI only when the scan data changes.
+- The application watches configured roots for file-system changes and triggers a debounced refresh when changes are detected.
+- For watcher-triggered updates, the app refreshes structure first so renamed/moved rows appear quickly, then fills in detailed metrics and sizes.
+- A periodic fallback refresh runs every minute to recover from missed file-system events.
 - At startup and manual refresh, the app first loads Storage, Telescope, and Project structure immediately, then fills in detailed metrics and night rows.
 - Skeleton rows are replaced by detailed rows after the full scan; auto-refresh never downgrades the tree back to skeleton values.
 - The main window rebuilds after each project's detail scan so project values appear progressively.
