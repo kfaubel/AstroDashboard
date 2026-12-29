@@ -25,6 +25,7 @@ namespace AstroDashboard.ViewModels;
 public class MainViewModel : BaseViewModel, IDisposable
 {
     private static readonly char[] FilterDisplayOrder = ['L', 'R', 'G', 'B', 'S', 'H', 'O'];
+    private static readonly string[] FrameFolderNames = ["LIGHT", "DARK", "BIAS", "FLAT"];
     private const string ApexAstroReviewedFileName = ".apexastro.reviewed.json";
     private const string ApexAstroSnrFileName = ".apexastro.snr.json";
 
@@ -57,6 +58,9 @@ public class MainViewModel : BaseViewModel, IDisposable
     private readonly ObservableCollection<DirectoryMapping> _directoryMappings;
     private readonly ReleaseUpdateService _releaseUpdateService;
     private bool _disposed;
+    private bool _pendingStructureFirstRefresh;
+    private readonly HashSet<string> _expandedNodeKeys =
+        new(StringComparer.OrdinalIgnoreCase);
 
     public ObservableCollection<TreeNodeViewModel> TreeNodes
     {
@@ -611,10 +615,12 @@ public class MainViewModel : BaseViewModel, IDisposable
     private async void FileChangeDebounceTimerTick(object? sender, EventArgs e)
     {
         _fileChangeDebounceTimer.Stop();
+        var showSkeletonFirst = _pendingStructureFirstRefresh;
+        _pendingStructureFirstRefresh = false;
         await RefreshCurrentPathAsync(
             forceRebuild: false,
             isAutoRefresh: true,
-            showSkeletonFirst: true,
+            showSkeletonFirst: showSkeletonFirst,
             waitForLock: true);
     }
 
@@ -664,20 +670,20 @@ public class MainViewModel : BaseViewModel, IDisposable
 
     private void StorageWatcherOnChanged(object sender, FileSystemEventArgs e)
     {
-        QueueRefreshFromFileSystemEvent();
+        QueueRefreshFromFileSystemEvent(ShouldUseStructureFirstForEvent(e));
     }
 
     private void StorageWatcherOnRenamed(object sender, RenamedEventArgs e)
     {
-        QueueRefreshFromFileSystemEvent();
+        QueueRefreshFromFileSystemEvent(ShouldUseStructureFirstForRename(e));
     }
 
     private void StorageWatcherOnError(object sender, ErrorEventArgs e)
     {
-        QueueRefreshFromFileSystemEvent();
+        QueueRefreshFromFileSystemEvent(showSkeletonFirst: false);
     }
 
-    private void QueueRefreshFromFileSystemEvent()
+    private void QueueRefreshFromFileSystemEvent(bool showSkeletonFirst)
     {
         if (_disposed)
         {
@@ -697,9 +703,40 @@ public class MainViewModel : BaseViewModel, IDisposable
                 return;
             }
 
+            _pendingStructureFirstRefresh = _pendingStructureFirstRefresh || showSkeletonFirst;
             _fileChangeDebounceTimer.Stop();
             _fileChangeDebounceTimer.Start();
         }));
+    }
+
+    private static bool ShouldUseStructureFirstForEvent(FileSystemEventArgs e)
+    {
+        return e.ChangeType switch
+        {
+            WatcherChangeTypes.Changed => false,
+            WatcherChangeTypes.Created or WatcherChangeTypes.Deleted => IsLikelyDirectoryPath(e.FullPath),
+            _ => false
+        };
+    }
+
+    private static bool ShouldUseStructureFirstForRename(RenamedEventArgs e)
+    {
+        return IsLikelyDirectoryPath(e.FullPath) || IsLikelyDirectoryPath(e.OldFullPath);
+    }
+
+    private static bool IsLikelyDirectoryPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        if (Directory.Exists(path))
+        {
+            return true;
+        }
+
+        return string.IsNullOrEmpty(Path.GetExtension(path));
     }
 
     private void RequestRefresh(bool forceRebuild, bool isAutoRefresh)
@@ -1343,6 +1380,20 @@ public class MainViewModel : BaseViewModel, IDisposable
                     .AppendLine();
             }
 
+            foreach (var nightFrames in project.NightFrameFolders
+                .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                nightPaths.Add(Path.GetFullPath(nightFrames.Key));
+                foreach (var frameFolderName in nightFrames.Value
+                    .OrderBy(name => name, StringComparer.OrdinalIgnoreCase))
+                {
+                    fingerprintBuilder.Append(nightFrames.Key)
+                        .Append("|frame:")
+                        .Append(frameFolderName)
+                        .AppendLine();
+                }
+            }
+
             foreach (var file in project.Files
                 .OrderBy(f => f.NightFolderPath, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase))
@@ -1350,6 +1401,8 @@ public class MainViewModel : BaseViewModel, IDisposable
                 fingerprintBuilder.Append(file.NightFolderPath)
                     .Append('|')
                     .Append(file.FileName)
+                    .Append('|')
+                    .Append(string.IsNullOrWhiteSpace(file.FrameFolderName) ? "LIGHT" : file.FrameFolderName)
                     .Append('|')
                     .Append(file.Date.ToString("O", CultureInfo.InvariantCulture))
                     .Append('|')
@@ -1371,7 +1424,12 @@ public class MainViewModel : BaseViewModel, IDisposable
 
         foreach (var nightPath in nightPaths.OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
         {
-            AppendFileStateFingerprint(fingerprintBuilder, Path.Combine(nightPath, "LIGHT", ApexAstroReviewedFileName));
+            foreach (var frameFolderName in FrameFolderNames)
+            {
+                AppendFileStateFingerprint(
+                    fingerprintBuilder,
+                    Path.Combine(nightPath, frameFolderName, ApexAstroReviewedFileName));
+            }
             AppendFileStateFingerprint(fingerprintBuilder, Path.Combine(nightPath, ApexAstroReviewedFileName));
             AppendFileStateFingerprint(fingerprintBuilder, Path.Combine(nightPath, "LIGHT", ApexAstroSnrFileName));
 
@@ -1417,6 +1475,10 @@ public class MainViewModel : BaseViewModel, IDisposable
     private void BuildTreeStructure()
     {
         var previouslyExpandedNodeKeys = CaptureExpandedNodeKeys(TreeNodes);
+        foreach (var expandedNodeKey in previouslyExpandedNodeKeys)
+        {
+            _expandedNodeKeys.Add(expandedNodeKey);
+        }
         TreeNodes.Clear();
 
         var storageGroups = _allProjects
@@ -1462,42 +1524,97 @@ public class MainViewModel : BaseViewModel, IDisposable
                         ?? string.Empty;
 
                     var nightFilterSnrByPath = BuildNightFilterSnrMap(projectFiles);
-                    var nightGroups = projectFiles
-                        .Where(f => !string.IsNullOrWhiteSpace(f.NightFolderPath))
-                        .GroupBy(f => f.NightFolderPath)
-                        .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase);
-
-                    foreach (var nightGroup in nightGroups)
+                    var nightFrameFolders = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var project in projectGroup)
                     {
-                        totalNightCount++;
-                        var nightFolderPath = nightGroup.Key;
+                        foreach (var pair in project.NightFrameFolders)
+                        {
+                            if (!nightFrameFolders.TryGetValue(pair.Key, out var frameFolders))
+                            {
+                                frameFolders = new List<string>();
+                                nightFrameFolders[pair.Key] = frameFolders;
+                            }
+
+                            foreach (var frameFolderName in pair.Value)
+                            {
+                                if (!frameFolders.Contains(frameFolderName, StringComparer.OrdinalIgnoreCase))
+                                {
+                                    frameFolders.Add(frameFolderName);
+                                }
+                            }
+                        }
+                    }
+
+                    foreach (var file in projectFiles
+                        .Where(file => !string.IsNullOrWhiteSpace(file.NightFolderPath)))
+                    {
+                        if (!nightFrameFolders.TryGetValue(file.NightFolderPath, out var frameFolders))
+                        {
+                            frameFolders = new List<string>();
+                            nightFrameFolders[file.NightFolderPath] = frameFolders;
+                        }
+
+                        var parsedFrameFolderName = string.IsNullOrWhiteSpace(file.FrameFolderName)
+                            ? "LIGHT"
+                            : file.FrameFolderName;
+                        if (!frameFolders.Contains(parsedFrameFolderName, StringComparer.OrdinalIgnoreCase))
+                        {
+                            frameFolders.Add(parsedFrameFolderName);
+                        }
+                    }
+
+                    foreach (var nightFramePair in nightFrameFolders
+                        .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
+                    {
+                        var nightFolderPath = nightFramePair.Key;
                         var nightFolderName = Path.GetFileName(nightFolderPath);
-                        var isReviewed = IsNightReviewed(nightFolderPath);
-                        if (isReviewed)
-                        {
-                            reviewedNightCount++;
-                        }
-                        if (nightFilterSnrByPath.TryGetValue(nightFolderPath, out var nightSnrData) && nightSnrData.Count > 0)
-                        {
-                            nightsWithSnrDataCount++;
-                        }
 
-                        var nightNode = new TreeNodeViewModel(
-                            nightFolderName,
-                            "Night",
-                            associatedData: nightFolderPath,
-                            reviewed: isReviewed,
-                            fileCount: nightGroup.Count(),
-                            totalExposureMinutes: nightGroup.Sum(f => f.ExposureMinutes),
-                            projectSizeBytes: projectGroup
-                                .Select(p => p.NightSizeBytes.TryGetValue(nightFolderPath, out var size) ? (long?)size : null)
-                                .FirstOrDefault(size => size.HasValue),
-                            averageRms: nightGroup.Average(f => f.Rms),
-                            averageHfr: nightGroup.Average(f => f.Hfr),
-                            maxRms: nightGroup.Max(f => f.Rms),
-                            maxHfr: nightGroup.Max(f => f.Hfr));
+                        foreach (var frameFolderName in nightFramePair.Value
+                            .OrderBy(name => Array.IndexOf(FrameFolderNames, name)))
+                        {
+                            totalNightCount++;
+                            var frameFolderPath = Path.Combine(nightFolderPath, frameFolderName);
+                            var isReviewed = IsNightReviewed(nightFolderPath);
+                            if (isReviewed)
+                            {
+                                reviewedNightCount++;
+                            }
+                            if (nightFilterSnrByPath.TryGetValue(nightFolderPath, out var nightSnrData) &&
+                                nightSnrData.Count > 0 &&
+                                string.Equals(frameFolderName, "LIGHT", StringComparison.OrdinalIgnoreCase))
+                            {
+                                nightsWithSnrDataCount++;
+                            }
 
-                        var filterGroups = nightGroup
+                            var frameGroup = projectFiles
+                                .Where(file =>
+                                    string.Equals(file.NightFolderPath, nightFolderPath, StringComparison.OrdinalIgnoreCase) &&
+                                    string.Equals(
+                                        string.IsNullOrWhiteSpace(file.FrameFolderName) ? "LIGHT" : file.FrameFolderName,
+                                        frameFolderName,
+                                        StringComparison.OrdinalIgnoreCase))
+                                .ToList();
+
+                            var displayName = string.Equals(frameFolderName, "LIGHT", StringComparison.OrdinalIgnoreCase)
+                                ? nightFolderName
+                                : $"{nightFolderName} {frameFolderName}";
+
+                            var nightNode = new TreeNodeViewModel(
+                                displayName,
+                                "Night",
+                                associatedData: frameFolderPath,
+                                reviewed: isReviewed,
+                                fileCount: frameGroup.Count,
+                                totalExposureMinutes: frameGroup.Count == 0 ? 0 : frameGroup.Sum(f => f.ExposureMinutes),
+                                projectSizeBytes: projectGroup
+                                    .Select(p => p.NightSizeBytes.TryGetValue(nightFolderPath, out var size) ? (long?)size : null)
+                                    .FirstOrDefault(size => size.HasValue),
+                                averageRms: frameGroup.Count == 0 ? null : frameGroup.Average(f => f.Rms),
+                                averageHfr: frameGroup.Count == 0 ? null : frameGroup.Average(f => f.Hfr),
+                                maxRms: frameGroup.Count == 0 ? null : frameGroup.Max(f => f.Rms),
+                                maxHfr: frameGroup.Count == 0 ? null : frameGroup.Max(f => f.Hfr));
+
+                            var filterGroups = frameGroup
                             .GroupBy(f => f.Filter)
                             .OrderBy(g => GetFilterSortOrder(g.Key));
 
@@ -1543,7 +1660,8 @@ public class MainViewModel : BaseViewModel, IDisposable
                             nightNode.AddChild(filterNode);
                         }
 
-                        nightNodes.Add(nightNode);
+                            nightNodes.Add(nightNode);
+                        }
                     }
 
                     var projectNode = new TreeNodeViewModel(
@@ -1645,7 +1763,7 @@ public class MainViewModel : BaseViewModel, IDisposable
         }
     }
 
-    private static void RestoreExpandedNodeState(IEnumerable<TreeNodeViewModel> nodes, HashSet<string> expandedKeys)
+    private void RestoreExpandedNodeState(IEnumerable<TreeNodeViewModel> nodes, HashSet<string> expandedKeys)
     {
         foreach (var node in nodes)
         {
@@ -1653,14 +1771,15 @@ public class MainViewModel : BaseViewModel, IDisposable
         }
     }
 
-    private static void RestoreExpandedNodeState(TreeNodeViewModel node, HashSet<string> expandedKeys, List<string> ancestors)
+    private void RestoreExpandedNodeState(TreeNodeViewModel node, HashSet<string> expandedKeys, List<string> ancestors)
     {
         var nodePath = new List<string>(ancestors)
         {
             GetNodeIdentity(node)
         };
 
-        if (expandedKeys.Contains(string.Join("/", nodePath)))
+        if (expandedKeys.Contains(string.Join("/", nodePath)) ||
+            _expandedNodeKeys.Contains(string.Join("/", nodePath)))
         {
             node.IsExpanded = true;
         }
@@ -1685,6 +1804,49 @@ public class MainViewModel : BaseViewModel, IDisposable
         return $"{node.NodeType}:{node.Name}";
     }
 
+    private static string? FindNodePath(
+        IEnumerable<TreeNodeViewModel> nodes,
+        TreeNodeViewModel targetNode)
+    {
+        foreach (var node in nodes)
+        {
+            var foundPath = FindNodePath(node, targetNode, new List<string>());
+            if (!string.IsNullOrWhiteSpace(foundPath))
+            {
+                return foundPath;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? FindNodePath(
+        TreeNodeViewModel node,
+        TreeNodeViewModel targetNode,
+        List<string> ancestors)
+    {
+        var nodePath = new List<string>(ancestors)
+        {
+            GetNodeIdentity(node)
+        };
+
+        if (ReferenceEquals(node, targetNode))
+        {
+            return string.Join("/", nodePath);
+        }
+
+        foreach (var child in node.Children)
+        {
+            var foundPath = FindNodePath(child, targetNode, nodePath);
+            if (!string.IsNullOrWhiteSpace(foundPath))
+            {
+                return foundPath;
+            }
+        }
+
+        return null;
+    }
+
     private void ToggleNodeExpansion(TreeNodeViewModel? node)
     {
         if (node == null || !node.HasChildren)
@@ -1693,6 +1855,19 @@ public class MainViewModel : BaseViewModel, IDisposable
         }
 
         node.IsExpanded = !node.IsExpanded;
+        var nodePath = FindNodePath(TreeNodes, node);
+        if (!string.IsNullOrWhiteSpace(nodePath))
+        {
+            if (node.IsExpanded)
+            {
+                _expandedNodeKeys.Add(nodePath);
+            }
+            else
+            {
+                _expandedNodeKeys.Remove(nodePath);
+            }
+        }
+
         RefreshVisibleTreeNodes();
     }
 
@@ -2059,7 +2234,16 @@ public class MainViewModel : BaseViewModel, IDisposable
             }
         }
 
-        return Path.Combine(nightFolderPath, "LIGHT", ApexAstroReviewedFileName);
+        foreach (var frameFolderName in FrameFolderNames)
+        {
+            var frameFolderPath = Path.Combine(nightFolderPath, frameFolderName);
+            if (Directory.Exists(frameFolderPath))
+            {
+                return Path.Combine(frameFolderPath, ApexAstroReviewedFileName);
+            }
+        }
+
+        return Path.Combine(nightFolderPath, ApexAstroReviewedFileName);
     }
 
     private static IEnumerable<string> GetReviewMarkerPathsInOrder(string nightFolderPath)
@@ -2067,12 +2251,10 @@ public class MainViewModel : BaseViewModel, IDisposable
         var markerPaths = new List<string>();
         var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var candidateMarkerPaths = new[]
-        {
-            Path.Combine(nightFolderPath, "LIGHT", ApexAstroReviewedFileName),
-            Path.Combine(nightFolderPath, ApexAstroReviewedFileName),
-            Path.Combine(nightFolderPath, "LIGHT", ApexAstroReviewedFileName)
-        };
+        var candidateMarkerPaths = FrameFolderNames
+            .Select(frameFolderName =>
+                Path.Combine(nightFolderPath, frameFolderName, ApexAstroReviewedFileName))
+            .Append(Path.Combine(nightFolderPath, ApexAstroReviewedFileName));
 
         foreach (var candidatePath in candidateMarkerPaths)
         {
@@ -2253,6 +2435,54 @@ public class MainViewModel : BaseViewModel, IDisposable
         }
     }
 
+    /// <summary>
+    /// Resolves a project or night folder that ApexAstro can open.
+    /// </summary>
+    public static bool TryResolveApexAstroLaunchPath(
+        string? targetPath,
+        out string? launchPath,
+        out string error)
+    {
+        launchPath = null;
+        error = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(targetPath))
+        {
+            error = "Path is missing.";
+            return false;
+        }
+
+        var normalizedPath = Path.GetFullPath(targetPath);
+        if (!Directory.Exists(normalizedPath))
+        {
+            error = $"Folder not found: {normalizedPath}";
+            return false;
+        }
+
+        if (Directory.Exists(Path.Combine(normalizedPath, "Data")))
+        {
+            launchPath = normalizedPath;
+            return true;
+        }
+
+        var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(normalizedPath));
+        if (FrameFolderNames.Contains(folderName, StringComparer.OrdinalIgnoreCase))
+        {
+            launchPath = normalizedPath;
+            return true;
+        }
+
+        if (FrameFolderNames.Any(frameFolderName =>
+            Directory.Exists(Path.Combine(normalizedPath, frameFolderName))))
+        {
+            launchPath = normalizedPath;
+            return true;
+        }
+
+        error = $"Expected a project folder (contains Data) or night folder (contains LIGHT, DARK, BIAS, or FLAT): {normalizedPath}";
+        return false;
+    }
+
     private void OpenNightInApexAstro(string? targetPath)
     {
         if (string.IsNullOrWhiteSpace(targetPath))
@@ -2261,29 +2491,13 @@ public class MainViewModel : BaseViewModel, IDisposable
             return;
         }
 
-        var normalizedPath = Path.GetFullPath(targetPath);
-        if (!Directory.Exists(normalizedPath))
+        if (!TryResolveApexAstroLaunchPath(targetPath, out var launchPath, out var error))
         {
-            StatusMessage = $"Folder not found: {normalizedPath}";
+            StatusMessage = error;
             return;
         }
 
-        string launchPath;
-        if (Directory.Exists(Path.Combine(normalizedPath, "Data")))
-        {
-            launchPath = normalizedPath;
-        }
-        else if (Directory.Exists(Path.Combine(normalizedPath, "LIGHT")))
-        {
-            launchPath = normalizedPath;
-        }
-        else
-        {
-            StatusMessage = $"Expected a project folder (contains Data) or night folder (contains LIGHT): {normalizedPath}";
-            return;
-        }
-
-        var normalizedLaunchPath = Path.TrimEndingDirectorySeparator(launchPath) + Path.DirectorySeparatorChar;
+        var normalizedLaunchPath = Path.TrimEndingDirectorySeparator(launchPath!) + Path.DirectorySeparatorChar;
 
         try
         {

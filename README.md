@@ -25,14 +25,16 @@ AstroDashboard is a .NET 8 WPF application using the MVVM pattern:
 - For watcher-triggered updates, the app refreshes structure first so renamed/moved rows appear quickly, then fills in detailed metrics and sizes.
 - A periodic fallback refresh runs every minute to recover from missed file-system events.
 - At startup and manual refresh, the app first loads Storage, Telescope, and Project structure immediately, then fills in detailed metrics and night rows.
+- The main window shows separate night rows for each frame folder: LIGHT is named by night only; DARK, BIAS, and FLAT append their folder names.
 - Skeleton rows are replaced by detailed rows after the full scan; auto-refresh never downgrades the tree back to skeleton values.
 - The main window rebuilds after each project's detail scan so project values appear progressively.
 
 ## Capture Sync Mappings
 
 - Open **Settings** and add one or more source-to-destination directory mappings.
-- A source root is expected to contain `yyyy-MM-dd/<target>/Data/NIGHT-yyyy-MM-dd/LIGHT-or-FLAT`.
-- Click **Sync** to copy missing `LIGHT` and `FLAT` folders to `<destination>/<target>/Data/<night>/<type>`.
+- A source root is expected to contain `yyyy-MM-dd/<target>/Data/NIGHT-yyyy-MM-dd/<frame-type>`.
+- Supported frame folder names are `LIGHT`, `DARK`, `BIAS`, and `FLAT`.
+- Click **Sync** to copy missing supported frame folders to `<destination>/<target>/Data/<night>/<type>`.
 - Existing destination type folders are skipped, preserving files that have been culled after a previous Sync.
 - Before copying starts, the Sync window previews each planned copy (including file count) and provides **Proceed** or **Cancel**.
 - The Sync window opens immediately and first shows a short **Calculating...** phase while it builds the copy list and total data size.

@@ -236,7 +236,7 @@ public sealed class CopyMappingService
     }
 
     /// <summary>
-    /// Finds destination-absent LIGHT and FLAT folders under all configured mappings.
+    /// Finds destination-absent LIGHT, DARK, BIAS, and FLAT folders under all configured mappings.
     /// </summary>
     public IReadOnlyList<CopyCandidate> BuildCopyPlan(IEnumerable<DirectoryMapping> mappings)
     {
@@ -285,8 +285,7 @@ public sealed class CopyMappingService
                         foreach (var typeFolder in Directory.GetDirectories(nightFolder))
                         {
                             var typeName = Path.GetFileName(typeFolder);
-                            if (!string.Equals(typeName, "LIGHT", StringComparison.OrdinalIgnoreCase) &&
-                                !string.Equals(typeName, "FLAT", StringComparison.OrdinalIgnoreCase))
+                            if (!IsSupportedFrameFolder(typeName))
                             {
                                 continue;
                             }
@@ -323,6 +322,14 @@ public sealed class CopyMappingService
             .ThenBy(candidate => candidate.NightName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(candidate => candidate.TypeName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    private static bool IsSupportedFrameFolder(string folderName)
+    {
+        return string.Equals(folderName, "LIGHT", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(folderName, "DARK", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(folderName, "BIAS", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(folderName, "FLAT", StringComparison.OrdinalIgnoreCase);
     }
 
     private static int CountSkippedFolders(IEnumerable<DirectoryMapping> mappings)
@@ -367,8 +374,7 @@ public sealed class CopyMappingService
                         foreach (var typeFolder in Directory.GetDirectories(nightFolder))
                         {
                             var typeName = Path.GetFileName(typeFolder);
-                            if (!string.Equals(typeName, "LIGHT", StringComparison.OrdinalIgnoreCase) &&
-                                !string.Equals(typeName, "FLAT", StringComparison.OrdinalIgnoreCase))
+                            if (!IsSupportedFrameFolder(typeName))
                             {
                                 continue;
                             }

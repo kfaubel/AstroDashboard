@@ -1,4 +1,5 @@
 using AstroDashboard.Services;
+using AstroDashboard.ViewModels;
 
 namespace AstroDashboard.Tests;
 
@@ -9,15 +10,19 @@ public sealed class CopyMappingServiceTests : IDisposable
         $"AstroDashboard.Tests-{Guid.NewGuid():N}");
 
     [Fact]
-    public void BuildCopyPlan_FindsLightAndFlatCandidates()
+    public void BuildCopyPlan_FindsSupportedFrameCandidates()
     {
         var sourceRoot = Path.Combine(_tempRoot, "Source");
         var destinationRoot = Path.Combine(_tempRoot, "Destination");
         var targetRoot = Path.Combine(sourceRoot, "2026-11-18", "M 42 - Orion Nebular Panel 2");
         var lightFolder = Path.Combine(targetRoot, "Data", "NIGHT_2026-11-18", "LIGHT");
         var flatFolder = Path.Combine(targetRoot, "Data", "NIGHT_2026-11-18", "FLAT");
+        var darkFolder = Path.Combine(targetRoot, "Data", "NIGHT_2026-11-18", "DARK");
+        var biasFolder = Path.Combine(targetRoot, "Data", "NIGHT_2026-11-18", "BIAS");
         Directory.CreateDirectory(lightFolder);
         Directory.CreateDirectory(flatFolder);
+        Directory.CreateDirectory(darkFolder);
+        Directory.CreateDirectory(biasFolder);
 
         var service = new CopyMappingService();
         var candidates = service.BuildCopyPlan(new[]
@@ -29,13 +34,19 @@ public sealed class CopyMappingServiceTests : IDisposable
             }
         });
 
-        Assert.Equal(2, candidates.Count);
+        Assert.Equal(4, candidates.Count);
         Assert.Contains(candidates, candidate =>
             candidate.TargetName == "M 42 - Orion Nebular Panel 2" &&
             candidate.TypeName == "LIGHT");
         Assert.Contains(candidates, candidate =>
             candidate.TargetName == "M 42 - Orion Nebular Panel 2" &&
             candidate.TypeName == "FLAT");
+        Assert.Contains(candidates, candidate =>
+            candidate.TargetName == "M 42 - Orion Nebular Panel 2" &&
+            candidate.TypeName == "DARK");
+        Assert.Contains(candidates, candidate =>
+            candidate.TargetName == "M 42 - Orion Nebular Panel 2" &&
+            candidate.TypeName == "BIAS");
     }
 
     [Fact]
@@ -260,6 +271,89 @@ public sealed class CopyMappingServiceTests : IDisposable
         Assert.True(detailed.ProjectSizeBytes >= 4096);
         Assert.True(detailed.NightSizeBytes.TryGetValue(nightFolder, out var nightSize));
         Assert.True(nightSize >= 4096);
+    }
+
+    [Theory]
+    [InlineData("LIGHT")]
+    [InlineData("DARK")]
+    [InlineData("BIAS")]
+    [InlineData("FLAT")]
+    public void TryResolveApexAstroLaunchPath_AcceptsProjectAndSupportedFrameNights(string frameFolderName)
+    {
+        var projectRoot = Path.Combine(_tempRoot, "Telescope", "Project");
+        var dataRoot = Path.Combine(projectRoot, "Data");
+        var nightRoot = Path.Combine(dataRoot, "NIGHT_2026-12-23");
+        var frameRoot = Path.Combine(nightRoot, frameFolderName);
+        Directory.CreateDirectory(frameRoot);
+
+        Assert.True(MainViewModel.TryResolveApexAstroLaunchPath(
+            projectRoot,
+            out var projectLaunchPath,
+            out var projectError));
+        Assert.Equal(projectRoot, projectLaunchPath);
+        Assert.Empty(projectError);
+
+        Assert.True(MainViewModel.TryResolveApexAstroLaunchPath(
+            nightRoot,
+            out var nightLaunchPath,
+            out var nightError));
+        Assert.Equal(nightRoot, nightLaunchPath);
+        Assert.Empty(nightError);
+
+        Assert.True(MainViewModel.TryResolveApexAstroLaunchPath(
+            frameRoot,
+            out var frameLaunchPath,
+            out var frameError));
+        Assert.Equal(frameRoot, frameLaunchPath);
+        Assert.Empty(frameError);
+    }
+
+    [Theory]
+    [InlineData("LIGHT")]
+    [InlineData("DARK")]
+    [InlineData("BIAS")]
+    [InlineData("FLAT")]
+    public void ScanDirectory_FindsSupportedFrameFolders(string frameFolderName)
+    {
+        var sourceRoot = Path.Combine(_tempRoot, "Source");
+        var frameRoot = Path.Combine(
+            sourceRoot,
+            "Telescope",
+            "Project",
+            "Data",
+            "NIGHT_2026-11-18",
+            frameFolderName);
+        Directory.CreateDirectory(frameRoot);
+        File.WriteAllText(
+            Path.Combine(frameRoot, "2026-11-18_20-00-00_L_RMS_1.0_HFR_2.0_120.00s.fits"),
+            "test");
+
+        var project = Assert.Single(new DirectoryScanner().ScanDirectory(sourceRoot));
+
+        Assert.Single(project.Files);
+    }
+
+    [Fact]
+    public void ScanProjectDetails_FindsFrameFoldersWithoutParsingFiles()
+    {
+        var sourceRoot = Path.Combine(_tempRoot, "Source");
+        var nightRoot = Path.Combine(
+            sourceRoot,
+            "Telescope",
+            "Project",
+            "Data",
+            "NIGHT_2026-12-31");
+        Directory.CreateDirectory(Path.Combine(nightRoot, "LIGHT"));
+        Directory.CreateDirectory(Path.Combine(nightRoot, "BIAS"));
+        Directory.CreateDirectory(Path.Combine(nightRoot, "DARK"));
+        Directory.CreateDirectory(Path.Combine(nightRoot, "FLAT"));
+
+        var scanner = new DirectoryScanner();
+        var skeleton = Assert.Single(scanner.ScanDirectoryStructure(sourceRoot));
+        var detailed = scanner.ScanProjectDetails(skeleton);
+
+        Assert.True(detailed.NightFrameFolders.TryGetValue(nightRoot, out var frameFolders));
+        Assert.Equal(new[] { "LIGHT", "DARK", "BIAS", "FLAT" }, frameFolders);
     }
 
     [Fact]

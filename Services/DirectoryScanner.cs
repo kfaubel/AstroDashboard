@@ -8,6 +8,7 @@ namespace AstroDashboard.Services;
 public class DirectoryScanner
 {
     private const string DataFolderName = "Data";
+    private static readonly string[] FrameFolderNames = ["LIGHT", "DARK", "BIAS", "FLAT"];
     private static readonly Regex NightFolderPattern = new(@"^NIGHT_\d{4}-\d{2}-\d{2}$");
     private static readonly Regex FitsFilePattern = new(@"^(\d{4}-\d{2}-\d{2})_\d{2}-\d{2}-\d{2}_(.*?)_.+?_(\d+(?:\.\d+)?)s(?:_|\.)", RegexOptions.IgnoreCase);
     private static readonly Regex RmsPattern = new(@"(?:^|_)RMS_(-?\d+(?:\.\d+)?)", RegexOptions.IgnoreCase);
@@ -23,6 +24,8 @@ public class DirectoryScanner
         public bool HasVisibleSiblingFoldersBesidesData { get; set; }
         public long ProjectSizeBytes { get; set; }
         public Dictionary<string, long> NightSizeBytes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, List<string>> NightFrameFolders { get; set; } =
+            new(StringComparer.OrdinalIgnoreCase);
         public List<AstronomyData> Files { get; set; } = new();
     }
 
@@ -73,6 +76,7 @@ public class DirectoryScanner
 
         project.ProjectSizeBytes = GetDirectorySize(project.ProjectFolderPath);
         project.NightSizeBytes = GetNightSizeMap(project.ProjectFolderPath);
+        project.NightFrameFolders = GetNightFrameMap(project.ProjectFolderPath);
         project.Files = ScanDataFolder(dataPath);
         return project;
     }
@@ -136,6 +140,7 @@ public class DirectoryScanner
                         HasVisibleSiblingFoldersBesidesData = HasVisibleSiblingFoldersBesidesData(projectPath),
                         ProjectSizeBytes = GetDirectorySize(projectPath),
                         NightSizeBytes = GetNightSizeMap(projectPath),
+                        NightFrameFolders = GetNightFrameMap(projectPath),
                         Files = ScanDataFolder(dir)
                     };
 
@@ -192,30 +197,33 @@ public class DirectoryScanner
                     continue;
                 }
                 
-                var lightDir = Path.Combine(nightDir, "LIGHT");
-                if (!Directory.Exists(lightDir))
+                foreach (var frameFolderName in FrameFolderNames)
                 {
-                    continue;
-                }
-                
-                try
-                {
-                    var fitsFiles = Directory.GetFiles(lightDir, "*.fits");
-                    
-                    foreach (var fitsFile in fitsFiles)
+                    var frameDir = Path.Combine(nightDir, frameFolderName);
+                    if (!Directory.Exists(frameDir))
                     {
-                        var fileName = Path.GetFileName(fitsFile);
-                        var parsed = ParseFitsFileName(fileName, nightDir);
-                        
-                        if (parsed != null)
+                        continue;
+                    }
+
+                    try
+                    {
+                        var fitsFiles = Directory.GetFiles(frameDir, "*.fits");
+
+                        foreach (var fitsFile in fitsFiles)
                         {
-                            results.Add(parsed);
+                            var fileName = Path.GetFileName(fitsFile);
+                            var parsed = ParseFitsFileName(fileName, nightDir, frameFolderName);
+
+                            if (parsed != null)
+                            {
+                                results.Add(parsed);
+                            }
                         }
                     }
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    // Skip if we can't access the LIGHT folder
+                    catch (UnauthorizedAccessException)
+                    {
+                        // Skip frame folders that cannot be accessed.
+                    }
                 }
             }
         }
@@ -227,7 +235,10 @@ public class DirectoryScanner
         return results;
     }
 
-    private AstronomyData? ParseFitsFileName(string fileName, string nightFolderPath)
+    private AstronomyData? ParseFitsFileName(
+        string fileName,
+        string nightFolderPath,
+        string frameFolderName)
     {
         var match = FitsFilePattern.Match(fileName);
         
@@ -265,6 +276,7 @@ public class DirectoryScanner
         {
             FileName = fileName,
             NightFolderPath = nightFolderPath,
+            FrameFolderName = frameFolderName,
             Date = date,
             Filter = filter,
             ExposureSeconds = exposure,
@@ -439,6 +451,47 @@ public class DirectoryScanner
                 if (NightFolderPattern.IsMatch(nightName))
                 {
                     result[nightPath] = GetDirectorySize(nightPath);
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+
+        return result;
+    }
+
+    private static Dictionary<string, List<string>> GetNightFrameMap(string projectPath)
+    {
+        var result = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var dataPath = Path.Combine(projectPath, "Data");
+
+        if (!Directory.Exists(dataPath))
+        {
+            return result;
+        }
+
+        try
+        {
+            foreach (var nightPath in Directory.EnumerateDirectories(dataPath))
+            {
+                var nightName = Path.GetFileName(nightPath);
+                if (!NightFolderPattern.IsMatch(nightName))
+                {
+                    continue;
+                }
+
+                var frameFolders = FrameFolderNames
+                    .Where(frameFolderName =>
+                        Directory.Exists(Path.Combine(nightPath, frameFolderName)))
+                    .ToList();
+
+                if (frameFolders.Count > 0)
+                {
+                    result[nightPath] = frameFolders;
                 }
             }
         }
